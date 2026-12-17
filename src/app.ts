@@ -97,11 +97,15 @@ async function body<T>(c: Context): Promise<T> {
 }
 
 /** Проверки перевода: плейсхолдеры + правила языка игры + ограничения формата файла. */
-async function checkText(g: Game & { source: string; file?: string }, lang: string, text: string) {
-  const issues = validateVariant(g.source, text, ((g.rules as Record<string, Rule[]>)[lang] ?? []) as Rule[]);
+type SourceInfo = { encoding: string; format: string | null };
+
+async function checkText(g: Game & { source: string; file?: string }, lang: string, text: string, info?: SourceInfo, existing = false) {
   // Формат — у каждого файла свой: каким файл разобран при загрузке, иначе по карте форматов игры
-  const [src] = g.file ? await db()<{ encoding: string; format: string | null }[]>`select encoding, format from source_files where game_id = ${g.id} and path = ${g.file}` : [];
+  let src = info;
+  if (!src && g.file) [src] = await db()<SourceInfo[]>`select encoding, format from source_files where game_id = ${g.id} and path = ${g.file}`;
   const slug = src?.format ?? (g.file ? fileFormat(g, g.file) : g.format);
+  if (existing && slug !== 'zanzarah') return [];
+  const issues = validateVariant(g.source, text, g.rules[lang] as Rule[], slug);
   const format = slug && slug !== PASSTHROUGH ? await resolveFormat(slug) : null;
   for (const m of format?.validate?.(text) ?? []) issues.unshift({ level: 'error', message: m });
   // Символы, которых нет в кодировке выгрузки этого файла для языка (только для однобайтовых и прочих неюникодных)
@@ -516,6 +520,55 @@ async function voteCount(variantId: number, userId: number) {
 
 // ---------- модерация ----------
 
+// Утверждаем только однозначные строки, без замены уже выбранных переводов.
+app.post('/games/:slug/approve-ai', async (c) => {
+  const user = await requireUser(c);
+  const game = await gameBySlug(c.req.param('slug')!);
+  const b = await body<{ lang: string; file?: string; dryRun?: boolean }>(c);
+  const lang = checkLang(game, b.lang);
+  if (!(await isModerator(user, game.id, lang))) fail(403, 'Утверждать могут только модераторы');
+  await requireStage(user, game.id, lang, 'approve');
+  const sql = db();
+  const candidates = await sql<(SourceInfo & {
+    id: number; string_id: number; file: string; key: string; source: string; source_hash: string; text: string; choices: number;
+  })[]>`
+    select v.id, v.string_id, s.file, s.key, s.source, s.source_hash, v.text, f.format, f.encoding,
+      count(*) over (partition by s.id) as choices
+    from strings s join variants v on v.string_id = s.id and v.lang = ${lang}
+    left join source_files f on f.game_id = s.game_id and f.path = s.file
+    where s.game_id = ${game.id} and not s.removed and v.ai
+      ${b.file == null ? sql`` : sql`and s.file = ${b.file}`}
+      and not exists (select from approved a where a.string_id = s.id and a.lang = v.lang)`;
+  const ids: number[] = [];
+  const hashes: string[] = [];
+  const conflicts = new Set<number>();
+  const rejected = [];
+  for (const r of candidates) {
+    if (r.choices > 1) {
+      conflicts.add(r.string_id);
+      continue;
+    }
+    const issues = (await checkText({ ...game, file: r.file, source: r.source }, lang, r.text, r)).filter((i) => i.level === 'error');
+    if (issues.length) rejected.push({ file: r.file, key: r.key, issues });
+    else {
+      ids.push(r.id);
+      hashes.push(r.source_hash);
+    }
+  }
+  let approved = 0;
+  if (!b.dryRun && ids.length) {
+    const res = await sql`insert into approved (string_id, lang, text, variant_id, source_hash, moderator_id)
+      select s.id, v.lang, v.text, v.id, s.source_hash, ${user.id}
+      from variants v join strings s on s.id = v.string_id
+      join unnest(${ids}::bigint[], ${hashes}::text[]) checked(id, hash) on checked.id = v.id and checked.hash = s.source_hash
+      where v.ai and v.lang = ${lang} and s.game_id = ${game.id} and not s.removed
+      on conflict (string_id, lang) do nothing`;
+    approved = res.count;
+    if (approved) await notifyRepo(game);
+  }
+  return c.json({ approved, eligible: ids.length, ambiguous: conflicts.size, rejected: rejected.length, rejectedSample: rejected.slice(0, 20) });
+});
+
 app.post('/strings/:id/approve', async (c) => {
   const user = await requireUser(c);
   const s = await stringWithGame(Number(c.req.param('id')));
@@ -535,9 +588,9 @@ app.post('/strings/:id/approve', async (c) => {
   } else {
     // Модератор может поправить текст сам — проверки те же, что и для вариантов.
     value = String(text ?? '').replace(/\r\n/g, '\n');
-    const issues = await checkText(s, lang, value);
-    if (issues.some((i) => i.level === 'error')) return c.json({ error: 'Текст не прошёл проверку', issues }, 422);
   }
+  const issues = await checkText(s, lang, value, undefined, vid !== null);
+  if (issues.some((i) => i.level === 'error')) return c.json({ error: 'Текст не прошёл проверку', issues }, 422);
   await db()`
     insert into approved (string_id, lang, text, variant_id, source_hash, moderator_id)
     values (${s.string_id}, ${lang}, ${value!}, ${vid}, ${s.source_hash}, ${user.id})
@@ -914,6 +967,20 @@ app.get('/games/:slug/source/raw', async (c) => {
     select content, encoding, data from source_files where game_id = ${game.id} and path = ${path}`;
   if (!f) fail(404, 'Файл не найден');
   const bytes = f!.data ? new Uint8Array(f!.data) : encodeText(f!.content, f!.encoding);
+  return attachment(path, bytes);
+});
+
+app.get('/games/:slug/export/raw', async (c) => {
+  const game = await gameBySlug(c.req.param('slug'));
+  const lang = checkLang(game, c.req.query('lang'));
+  const path = fileParam(c);
+  const ex = await exportLanguage(game, lang);
+  const file = ex.files.find((f) => f.path === path);
+  if (!file) return fail(404, 'Файл не найден');
+  return attachment(path, outBytes(file, encodeText));
+});
+
+function attachment(path: string, bytes: Uint8Array) {
   const name = path.split('/').pop() || 'file';
   return new Response(bytes as BodyInit, {
     headers: {
@@ -922,7 +989,7 @@ app.get('/games/:slug/source/raw', async (c) => {
       'Cache-Control': 'private, no-store',
     },
   });
-});
+}
 
 const MAX_PATHS = 5000;
 const cleanPaths = (v: unknown): string[] => {
@@ -982,12 +1049,12 @@ app.post('/games/:slug/reparse', async (c) => {
  * Строки, совпадающие с оригиналом, пропускаются (keepUnchanged=true — не пропускать).
  */
 app.post('/games/:slug/translation', async (c) => {
-  const b = await body<{ lang: string; files: InFile[]; overwrite?: boolean; mode?: 'approve' | 'propose'; keepUnchanged?: boolean }>(c);
+  const b = await body<{ lang: string; files: InFile[]; overwrite?: boolean; mode?: 'approve' | 'propose'; ai?: boolean; keepUnchanged?: boolean }>(c);
   if (!Array.isArray(b.files)) fail(400, 'files: массив {path, content} или {path, data (base64), encoding}');
   if ((b.mode ?? 'approve') === 'approve') {
-    const { game } = await requireManager(c);
+    const { game, user } = await requireManager(c);
     checkLang(game, b.lang);
-    return c.json(await importTranslation(game, b.lang, b.files, !!b.overwrite, { keepUnchanged: !!b.keepUnchanged }));
+    return c.json(await importTranslation(game, b.lang, b.files, !!b.overwrite, { keepUnchanged: !!b.keepUnchanged, aiAuthor: b.ai === true || c.req.header('x-client') === 'mcp' ? user.id : undefined }));
   }
   if (b.mode !== 'propose') fail(400, 'mode: approve или propose');
   const user = await requireUser(c);
@@ -998,9 +1065,11 @@ app.post('/games/:slug/translation', async (c) => {
   const { rows, unknown, unchanged, errors } = await matchTranslation(game, lang, b.files, { keepUnchanged: !!b.keepUnchanged });
   // Проверки — как у одиночного варианта; не прошедшие пропускаем и перечисляем
   const rejected: { file: string; key: string; issues: string[] }[] = [];
+  const sources = await db()<(SourceInfo & { path: string })[]>`select path, encoding, format from source_files where game_id = ${game.id}`;
+  const byPath = new Map(sources.map((f) => [f.path, f]));
   const ok: typeof rows = [];
   for (const r of rows) {
-    const issues = (await checkText({ ...game, source: r.source, file: r.file } as any, lang, r.text)).filter((i) => i.level === 'error');
+    const issues = (await checkText({ ...game, source: r.source, file: r.file }, lang, r.text, byPath.get(r.file))).filter((i) => i.level === 'error');
     if (issues.length) rejected.push({ file: r.file, key: r.key, issues: issues.map((i) => i.message) });
     else ok.push(r);
   }

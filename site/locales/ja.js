@@ -83,7 +83,7 @@ export default {
   'str.author': '作者 {name}',
   'str.anon': '匿名',
   'str.ai': 'AI',
-  'str.aiTitle': 'ユーザーの代わりに AI アシスタントが MCP 経由で提案',
+  'str.aiTitle': 'ユーザーの代わりに AI アシスタントが提案',
   'str.unapprove': '承認を取り消す',
   'str.vote': '投票する',
   'str.unvote': '投票を取り消す',

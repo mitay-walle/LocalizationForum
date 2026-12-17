@@ -1,3 +1,4 @@
+import { validateVariant, type Rule } from './validate.js';
 import { createHash } from 'node:crypto';
 import { db } from './db.js';
 import { PASSTHROUGH, extOf, fileFormat, formatsForExtension, mappedFormat, resolveFormat, suggestFormat, type Format, type OutString } from './formats/index.js';
@@ -348,17 +349,45 @@ export async function matchTranslation(game: Game, lang: string, files: InFile[]
     if (!opts.keepUnchanged && p.source === s.source) { unchanged++; continue; }
     rows.push({ string_id: s.id, file: s.file, key: s.key, source: s.source, source_hash: s.source_hash, text: p.source });
   }
-  return { rows, unknown, unchanged, errors };
+  return { rows, unknown, unchanged, errors, formats: new Map(prepared.map((f) => [f.path, f.format])) };
 }
 
 /** Импорт готового перевода сразу утверждённым (для управляющих игрой). overwrite — заменить уже утверждённое. */
-export async function importTranslation(game: Game, lang: string, files: InFile[], overwrite = false, opts: { keepUnchanged?: boolean } = {}) {
-  const { rows: matched, unknown, unchanged, errors } = await matchTranslation(game, lang, files, opts);
+export async function importTranslation(game: Game, lang: string, files: InFile[], overwrite = false, opts: { keepUnchanged?: boolean; aiAuthor?: number } = {}) {
+  const { rows: matched, unknown, unchanged, errors, formats } = await matchTranslation(game, lang, files, opts);
   const sql = db();
-  const rows = matched.map((r) => ({ string_id: r.string_id, lang, text: r.text, source_hash: r.source_hash }));
+  const rejected: { file: string; key: string; issues: string[] }[] = [];
+  const valid = matched.filter((r) => {
+    const format = formats.get(r.file);
+    if (format !== 'zanzarah') return true;
+    const issues = validateVariant(r.source, r.text, game.rules[lang] as Rule[], format).filter((i) => i.level === 'error');
+    if (issues.length) rejected.push({ file: r.file, key: r.key, issues: issues.map((i) => i.message) });
+    return !issues.length;
+  });
+  const rows = valid.map((r) => ({ string_id: r.string_id, lang, text: r.text, source_hash: r.source_hash }));
   let imported = 0;
   for (let i = 0; i < rows.length; i += 1000) {
     const batch = rows.slice(i, i + 1000);
+    if (opts.aiAuthor !== undefined) {
+      const author = opts.aiAuthor;
+      imported += await sql.begin(async (tx) => {
+        // Создаём варианты только для фактически импортированных утверждений.
+        const written = await tx`
+          insert into approved ${tx(batch, 'string_id', 'lang', 'text', 'source_hash')}
+          on conflict (string_id, lang) do update set text = excluded.text, source_hash = excluded.source_hash,
+            variant_id = null, approved_at = now() where ${overwrite}
+          returning string_id, text`;
+        if (!written.length) return 0;
+        const variants = written.map((r) => ({ string_id: r.string_id, text: r.text, lang, author_id: author, ai: true }));
+        await tx`insert into variants ${tx(variants, 'string_id', 'lang', 'text', 'author_id', 'ai')}
+          on conflict (string_id, lang, text) do nothing`;
+        await tx`update approved a set variant_id = v.id, moderator_id = ${author}
+          from variants v where v.string_id = a.string_id and v.lang = a.lang and v.text = a.text
+          and a.lang = ${lang} and a.string_id = any(${written.map((r) => r.string_id)})`;
+        return written.length;
+      });
+      continue;
+    }
     const res = overwrite
       ? await sql`insert into approved ${sql(batch, 'string_id', 'lang', 'text', 'source_hash')}
           on conflict (string_id, lang) do update set text = excluded.text, source_hash = excluded.source_hash,
@@ -367,7 +396,7 @@ export async function importTranslation(game: Game, lang: string, files: InFile[
           on conflict (string_id, lang) do nothing`;
     imported += res.count;
   }
-  return { imported, skipped: rows.length - imported, unknown, unchanged, errors };
+  return { imported, ...(rejected.length ? { rejected: rejected.length, rejectedSample: rejected.slice(0, 20) } : {}), skipped: rows.length - imported, unknown, unchanged, errors };
 }
 
 /** Кодировка выгрузки файла: заданная для языка в настройках игры, иначе — как у оригинала. */

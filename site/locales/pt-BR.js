@@ -83,7 +83,7 @@ export default {
   'str.author': 'por {name}',
   'str.anon': 'anônimo',
   'str.ai': 'IA',
-  'str.aiTitle': 'Proposta por um assistente de IA via MCP em nome do usuário',
+  'str.aiTitle': 'Proposta por um assistente de IA em nome do usuário',
   'str.unapprove': 'Desfazer aprovação',
   'str.vote': 'Votar',
   'str.unvote': 'Remover voto',

@@ -240,6 +240,46 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect((await callTool(owner, 'get_game', { game: 'tr-game' })).data.stats.find((x: any) => x.lang === 'ru')).toMatchObject({ approved: 1, total: 3 });
   });
 
+  it('ZanZarah: reparse, AI approval, file export and open revision preserve authors and votes', async () => {
+    const owner = (await json(await req('/api/tokens', { method: 'POST', headers: { Authorization: `Bearer ${boss}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'owner' }) }))).body.token;
+    const game = 'zan';
+    const scope = { game, lang: 'ru' };
+    const files = (data: Record<string, string>) => [{ path: 'en.json', content: JSON.stringify(data) }];
+    await callTool(owner, 'create_game', { slug: game, title: 'Zan', languages: ['ru'] });
+    await callTool(owner, 'upload_source_files', { game, files: files({ 'strings.1': '80% slower', 'dialogue.2': '{4*Guard}~~{6001}', c: '<free>', d: 'Help', e: 'Yes' }) });
+    expect((await callTool(owner, 'set_format_map', { game, format_map: { '.json': 'zanzarah' }, reparse: true })).data.reparse).toBe(0);
+    const translations = files({ 'strings.1': '80% медленнее', 'dialogue.2': '{4*Страж}~~{6001}', c: '<свободно>' });
+    expect((await callTool(apiToken, 'upload_translation_files', { ...scope, files: translations })).data.proposed).toBe(3);
+    const read = async () => (await callTool(owner, 'find_strings', { ...scope, filter: 'all' })).data;
+    const vid = (await read()).strings[0].variants[0].id;
+    await callTool(owner, 'vote', { variant_id: vid });
+    const upload = async (ai: boolean) => json(await reqResponse(ai));
+    async function reqResponse(ai: boolean) {
+      return req('/api/games/zan/translation', { method: 'POST', headers: { Authorization: `Bearer ${boss}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lang: 'ru', ai, files: files(ai ? { 'strings.1': '80% медленнее', d: 'Помощь' } : { e: 'Да' }) }) });
+    }
+    expect((await upload(false)).body.imported).toBe(1);
+    expect((await upload(true)).body.imported).toBe(2);
+    const before = (await read()).strings;
+    expect(before[0].variants).toMatchObject([{ id: vid, author: 'ann', votes: 1, ai: true }]);
+    expect(before[3].variants).toMatchObject([{ author: 'boss', ai: true }]);
+    expect(before[4].variants).toEqual([]);
+    const bad = await callTool(owner, 'upload_translation_files', { ...scope, mode: 'approve', files: files({ 'dialogue.2': 'Страж' }) });
+    expect(bad.data).toMatchObject({ rejected: 1, imported: 0 });
+    expect((await callTool(apiToken, 'approve_ai_variants', scope)).isError).toBe(true);
+    expect((await callTool(owner, 'approve_ai_variants', { ...scope, dry_run: true })).data).toMatchObject({ eligible: 2, approved: 0 });
+    expect((await callTool(owner, 'approve_ai_variants', scope)).data.approved).toBe(2);
+    const out = await callTool(owner, 'download_approved_file', { ...scope, path: 'en.json' });
+    const raw = await req(new URL(out.data.download_url).pathname + new URL(out.data.download_url).search);
+    expect(Buffer.from(await raw.arrayBuffer()).toString('base64')).toBe(out.data.base64);
+    expect(JSON.parse(Buffer.from(out.data.base64, 'base64').toString())).toEqual({ 'strings.1': '80% медленнее', 'dialogue.2': '{4*Страж}~~{6001}', c: '<свободно>', d: 'Помощь', e: 'Да' });
+    expect((await callTool(apiToken, 'start_revision', scope)).isError).toBe(true);
+    expect((await callTool(owner, 'start_revision', scope)).data).toMatchObject({ revision: 2, archived: 5, stage: 'open' });
+    const after = await read();
+    expect(after.strings[0].approved).toBeUndefined();
+    expect(after.strings[0].variants).toMatchObject([{ id: vid, author: 'ann', votes: 1, ai: true, was_approved_in_revision: 1 }]);
+  });
+
   it('token via ?token= query and revocation', async () => {
     const r = await req(`/api/mcp?token=${apiToken}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) });
     expect(r.status).toBe(200);

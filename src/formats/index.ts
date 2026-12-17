@@ -11,6 +11,7 @@ export { validateLinesConfig, makeLinesFormat } from './lines.js';
 const BUILTIN: Record<string, { format: Format; title: string; extensions: string[] }> = {
   rimworld: { format: rimworld, title: 'RimWorld (Keyed / DefInjected XML)', extensions: ['.xml'] },
   json: { format: jsonFlat, title: 'JSON, плоский { "key": "text" }', extensions: ['.json'] },
+  zanzarah: { format: { ...jsonFlat, id: 'zanzarah' }, title: 'ZanZarah (en.json)', extensions: ['.json'] },
   'json-nested': { format: jsonNested, title: 'JSON, вложенный { "menu": { "start": "…" } }', extensions: ['.json'] },
 };
 

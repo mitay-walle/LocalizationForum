@@ -19,7 +19,7 @@ const instructions = (L = variantLimits()) => `LocalizationForum — колле�
 - лимиты против спама (модераторы языка не ограничены): не больше ${L.perUserString} своих вариантов на строку и ${L.perString} вариантов на строку всего, не больше ${L.perHour} вариантов в час; при ошибке 429 подождите, а не повторяйте сразу. Забаненный пользователь может только читать.
 Управление играми (create_game, update_game_info, add_language/remove_language, set_format_map, reparse_game, upload/delete/restore/list_source_files):
 - создать игру может любой вошедший — он становится её владельцем; остальное — только управляющий игрой (владелец, модератор всех языков, администратор);
-- формат каждого файла выбирается по расширению (format_map, «-» — не переводить, копировать как есть); после set_format_map вызовите reparse_game;
+- формат каждого файла выбирается по расширению (format_map, «-» — не переводить, копировать как есть); после set_format_map без reparse=true вызовите reparse_game;
 - оригиналы загружайте пачками не больше ${MCP_UPLOAD_MB} МБ за вызов (текст — content, двоичные файлы — base64); удалённые файлы 30 дней лежат в корзине и возвращаются restore_source_files вместе с переводами;
 - готовый перевод файлами грузите upload_translation_files: mode=propose — как варианты «ИИ» (по умолчанию), mode=approve — сразу утвердить (только управляющим; спросите пользователя); строки, совпадающие с оригиналом, пропускаются;
 - не удаляйте файлы и языки без явной просьбы пользователя.`;
@@ -33,8 +33,8 @@ const linkSchema = z.array(z.object({ kind: z.enum(['steam', 'site', 'gog', 'itc
 const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: typeof data === 'string' ? data : JSON.stringify(data, null, 1) }] });
 const failText = (msg: string) => ({ ...text(msg), isError: true });
 
-function buildServer(call: Call, login: string) {
-  const server = new McpServer({ name: 'localization-forum', version: '1.0.0' }, { instructions: instructions() });
+function buildServer(call: Call, login: string, base: string) {
+  const server = new McpServer({ name: 'localization-forum', version: '1.1.0' }, { instructions: instructions() });
   const guard = async (method: string, path: string, body?: unknown) => {
     const r = await call(method, path, body);
     if (r.status >= 400) throw new Error(r.data?.error ? `${r.data.error}${r.data.issues ? ': ' + r.data.issues.map((i: any) => i.message).join('; ') : ''}` : `HTTP ${r.status}`);
@@ -234,9 +234,9 @@ function buildServer(call: Call, login: string) {
   tool(
     'set_format_map',
     'Форматы файлов',
-    'Задать формат по расширению файла: {".xml": "rimworld", ".json": "json-nested", ".gpc": "gunpoint", ".png": "-"}; «-» — не переводить, копировать как есть; "*" — для остальных расширений. Карта передаётся целиком. Список форматов — GET /api/formats (встроенные: rimworld, json, json-nested, gunpoint, properties, plain-lines). После смены вызовите reparse_game.',
-    { game: z.string(), format_map: z.record(z.string()) },
-    async ({ game, format_map }) => guard('POST', `${g(game)}/settings`, { format_map }),
+    'Задать формат по расширению файла: {".xml": "rimworld", ".json": "json-nested", ".gpc": "gunpoint", ".png": "-"}; «-» — не переводить, копировать как есть; "*" — для остальных расширений. Карта передаётся целиком. Список форматов — GET /api/formats (встроенные: rimworld, json, json-nested, zanzarah (плоский en.json с игровыми тегами), gunpoint, properties, plain-lines). Для немедленного пересчёта передайте reparse=true, иначе вызовите reparse_game.',
+    { game: z.string(), format_map: z.record(z.string()), reparse: z.boolean().default(false) },
+    async ({ game, format_map, reparse }) => guard('POST', `${g(game)}/settings`, { format_map, reparse }),
   );
 
   tool(
@@ -283,7 +283,7 @@ function buildServer(call: Call, login: string) {
   tool(
     'upload_translation_files',
     'Загрузить перевод',
-    `Загрузить готовый перевод файлами в родном формате игры (те же пути, что у оригиналов, например Scripts/Intro.gpc или Keyed/Alerts.xml). Строки сопоставляются с оригиналом по файлу и ключу; строки, совпадающие с оригиналом, пропускаются (keep_unchanged=true — не пропускать). Текст — content, байты — base64 (+ encoding, иначе определится сама). mode=approve — сразу утвердить (только управляющим игрой; overwrite=true заменит уже утверждённое), mode=propose — добавить как варианты (помечаются «ИИ», действуют проверки, этапы и лимиты сайта). Не больше ${MCP_UPLOAD_MB} МБ за вызов.`,
+    `Загрузить готовый перевод файлами в родном формате игры (те же пути, что у оригиналов, например Scripts/Intro.gpc или Keyed/Alerts.xml). Строки сопоставляются с оригиналом по файлу и ключу; строки, совпадающие с оригиналом, пропускаются (keep_unchanged=true — не пропускать). Текст — content, байты — base64 (+ encoding, иначе определится сама). mode=approve — сразу утвердить с привязкой к варианту (новые помечаются «ИИ», только управляющим игрой; overwrite=true заменит уже утверждённое), mode=propose — добавить как варианты (помечаются «ИИ», действуют проверки, этапы и лимиты сайта). Не больше ${MCP_UPLOAD_MB} МБ за вызов.`,
     {
       game: z.string(),
       lang: z.string().describe('язык перевода, например ru'),
@@ -327,6 +327,39 @@ function buildServer(call: Call, login: string) {
   );
 
   tool(
+    'approve_ai_variants',
+    'Утвердить варианты ИИ',
+    'Модератор языка. Утвердить единственный ИИ-вариант каждой строки после проверки. Пропускает уже утверждённые строки и строки с несколькими ИИ-вариантами. dry_run=true — только подсчёт.',
+    { game: z.string(), lang: z.string(), file: z.string().min(1).optional(), dry_run: z.boolean().default(false) },
+    async ({ game, lang, file, dry_run }) => guard('POST', `${g(game)}/approve-ai`, { lang, file, dryRun: dry_run }),
+  );
+
+  tool(
+    'download_approved_file',
+    'Скачать файл перевода',
+    'Файл текущей ревизии в кодировке игры, неутверждённые строки остаются оригинальными. Скачайте download_url до смены ревизии или склейте base64 всех частей до декодирования, передавая next_offset в offset до null. Счётчики относятся ко всей игре.',
+    { game: z.string(), lang: z.string(), path: z.string(), offset: z.number().int().nonnegative().default(0) },
+    async ({ game, lang, path, offset }) => {
+      const ex = await guard('GET', `${g(game)}/export?binary=1&lang=${encodeURIComponent(lang)}`);
+      const file = ex.files.find((f: { path: string }) => f.path === path);
+      if (!file || offset > file.data.length) throw new Error('Файл не найден или неверное смещение');
+      const base64 = file.data.slice(offset, offset + 16000);
+      const end = offset + base64.length;
+      const download_url = `${base}${g(game)}/export/raw?${new URLSearchParams({ lang, file: path })}`;
+      return { path, download_url, encoding: file.encoding, translated: ex.translated, total: ex.total, base64, next_offset: end < file.data.length ? end : null };
+    },
+    true,
+  );
+
+  tool(
+    'start_revision',
+    'Начать новую ревизию',
+    'Только по явной просьбе пользователя. Модератор языка архивирует все текущие утверждения языка и открывает новую ревизию с сохранением вариантов и голосов. Скачайте нужные файлы заранее.',
+    { game: z.string(), lang: z.string(), stage: z.enum(['open', 'review']).default('open') },
+    async ({ game, lang, stage }) => guard('POST', `${g(game)}/revision`, { lang, stage }),
+  );
+
+  tool(
     'set_stage',
     'Сменить этап перевода',
     'Только для модераторов языка: open — «Групповой перевод» (все предлагают и голосуют), review — «Апрув» (модераторы утверждают итог), done — «Готово» (перевод заморожен).',
@@ -367,7 +400,7 @@ export async function mcpHandler(c: Context, app: Hono) {
     }
     return { status: res.status, data };
   };
-  const server = buildServer(call, user.login);
+  const server = buildServer(call, user.login, origin(c));
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   return transport.handleRequest(c.req.raw);

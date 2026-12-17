@@ -31,3 +31,21 @@ describe('placeholders', () => {
     expect(errors('x', '  ')).toEqual(['Пустой перевод']);
   });
 });
+
+describe('ZanZarah', () => {
+  const check = (src: string, dst: string) => validateVariant(src, dst, [], 'zanzarah').filter((i) => i.level === 'error');
+  it('translates labels and percentages while retaining real printf codes', () => {
+    expect(check('80% slower 60% faster 80% energy %s', '80% медленнее 60% быстрее 80% энергии %s')).toEqual([]);
+    expect(check('<free>', '<свободно>')).toEqual([]);
+    expect(check('<new key>', '<nouvelle touche>')).toEqual([]);
+    expect(check('{4*Name}~~{5*}{*}{6001}{*Guard}', '{4*Имя}~~{5*}{*}{6001}{*Страж}')).toEqual([]);
+    expect(check('%s', 'текст').length).toBeGreaterThan(0);
+    expect(errors('<free>', '<свободно>').length).toBeGreaterThan(0);
+    expect(errors('20', '30')).toEqual([]);
+  });
+  it('rejects damaged syntax, extra markers and changed amounts', () => {
+    for (const [a, b] of [['{4*Name}', '{4}'], ['{4*Name}', '{4*}'], ['{5*}', ''], ['{*}', '{*}{*}'],
+      ['{6001}', '{6002}'], ['~~', '~'], ['80%', '80'], ['09', '9'], ['20', '30']])
+      expect(check(a, b || 'текст').length).toBeGreaterThan(0);
+  });
+});

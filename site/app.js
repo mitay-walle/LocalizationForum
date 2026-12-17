@@ -1007,6 +1007,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         <p class="muted">${t('set.importHelp')}</p>
         <label>${t('set.lang')}<select name="lang">${langOptions(false)}</select></label>
         ${filePicker(textExtensions(game.format_map))}
+        <label class="check"><input type="checkbox" name="ai"> ${t('str.ai')}</label>
         <label class="check"><input type="checkbox" name="overwrite"> ${t('set.overwrite')}</label>
         <div class="actions"><button class="btn primary">${t('set.importBtn')}</button></div>
         <ul class="issues"></ul>
@@ -1440,15 +1441,19 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     // готовый перевод — только текстовые файлы переводимых форматов (картинки и «как есть» пропускаются)
     const { files } = await collectFiles(f, { map: game.format_map || {}, formats, translation: true });
     if (!files.length) throw new Error(t('set.noFiles', { ext: textExtensions(game.format_map).join(', ') }));
+    const issues = [];
     const total = { imported: 0, skipped: 0, unknown: 0 };
     for (const part of batches(files)) {
       const r = await api(`/games/${encodeURIComponent(slug)}/translation`, {
         method: 'POST',
-        body: { lang: f.lang.value, files: part, overwrite: f.overwrite.checked },
+        body: { lang: f.lang.value, files: part, overwrite: f.overwrite.checked, ai: f.ai.checked },
       });
       for (const k of Object.keys(total)) total[k] += r[k];
+      for (const error of r.errors) issues.push(['error', error]);
+      for (const item of r.rejectedSample || []) issues.push(['error', `${item.file} / ${item.key} — ${item.issues.join(', ')}`]);
+      if (r.rejected > r.rejectedSample?.length) issues.push(['error', `… +${r.rejected - r.rejectedSample.length}`]);
     }
-    report(f, [['ok', t('set.imported', total)]]);
+    report(f, [['ok', t('set.imported', total)], ...issues]);
   });
 
   onSubmit('publish', async (f) => {

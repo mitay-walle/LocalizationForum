@@ -24,19 +24,36 @@ const TAG = /<\/?[A-Za-z][A-Za-z0-9_-]*(?:[= ][^<>]*)?\/?>|\[\/?[A-Za-z]+(?:=[^\
 // литеральные экранированные последовательности, как в RimWorld: \n
 const ESCAPE = /\\[nt]/g;
 
-function tokens(text: string): Map<string, number> {
+function tokens(text: string, zan: boolean): Map<string, number> {
   const out = new Map<string, number>();
   const add = (t: string) => out.set(t, (out.get(t) ?? 0) + 1);
-  for (const m of text.matchAll(BRACE)) add(`{${m[1]}}`);
+  if (zan) {
+    // Внутри тега переводится подпись. Код и наличие подписи сохраняются.
+    text = text.replace(/\{(\d*)\*([^{}]*)\}|\{\d+\}|~+/g, (tag, code, label) => {
+      if (code === undefined) {
+        add(tag);
+        return ' ';
+      }
+      add('{' + code + '*' + (label.trim() ? '…' : '') + '}');
+      return ' ' + label + ' ';
+    });
+    for (const m of text.matchAll(/[{}]|\d+(?:[.,]\d+)?(?:\s*%)?/g))
+      add(m[0].replace(/\s+%$/, '%').replace(',', '.'));
+    // «80% slower» не содержит спецификатора printf.
+    text = text.replace(/(?<=\d)%(?=\s)/g, ' ');
+    if (/^<[^<>]+>$/.test(text.trim())) text = text.replace(/[<>]/g, '');
+  } else {
+    for (const m of text.matchAll(BRACE)) add('{' + m[1] + '}');
+  }
   for (const m of text.matchAll(PRINTF)) add(m[0]);
   for (const m of text.matchAll(TAG)) add(m[0].replace(/[= ].*?(\/?[>\]])$/, '$1'));
   for (const m of text.matchAll(ESCAPE)) add(m[0]);
   return out;
 }
 
-export function checkPlaceholders(source: string, translation: string): Issue[] {
-  const src = tokens(source);
-  const dst = tokens(translation);
+export function checkPlaceholders(source: string, translation: string, zan = false): Issue[] {
+  const src = tokens(source, zan);
+  const dst = tokens(translation, zan);
   const issues: Issue[] = [];
   for (const [t, n] of src) {
     const have = dst.get(t) ?? 0;
@@ -44,7 +61,7 @@ export function checkPlaceholders(source: string, translation: string): Issue[] 
   }
   for (const [t, n] of dst) {
     if (!src.has(t)) issues.push({ level: 'error', message: `Лишний ${t}, его нет в оригинале` });
-    else if (n > (src.get(t) ?? 0) && t !== '\\n') issues.push({ level: 'warn', message: `${t} встречается больше раз, чем в оригинале` });
+    else if (n > (src.get(t) ?? 0) && t !== '\\n') issues.push({ level: zan ? 'error' : 'warn', message: `${t} встречается больше раз, чем в оригинале` });
   }
   return issues;
 }
@@ -63,11 +80,11 @@ export function checkRules(translation: string, rules: Rule[] = []): Issue[] {
   return issues;
 }
 
-export function validateVariant(source: string, translation: string, rules: Rule[] = []): Issue[] {
+export function validateVariant(source: string, translation: string, rules: Rule[] = [], format?: string | null): Issue[] {
   const text = translation;
   if (!text.trim()) return [{ level: 'error', message: 'Пустой перевод' }];
   if (text.length > 10000) return [{ level: 'error', message: 'Слишком длинный текст' }];
-  const issues = [...checkPlaceholders(source, text), ...checkRules(text, rules)];
+  const issues = [...checkPlaceholders(source, text, format === 'zanzarah'), ...checkRules(text, rules)];
   if (text !== text.trim()) issues.push({ level: 'warn', message: 'Пробелы в начале или в конце строки' });
   return issues;
 }

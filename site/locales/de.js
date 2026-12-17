@@ -83,7 +83,7 @@ export default {
   'str.author': 'von {name}',
   'str.anon': 'anonym',
   'str.ai': 'KI',
-  'str.aiTitle': 'Von einem KI-Assistenten über MCP im Namen des Nutzers vorgeschlagen',
+  'str.aiTitle': 'Von einem KI-Assistenten im Namen des Nutzers vorgeschlagen',
   'str.unapprove': 'Bestätigung aufheben',
   'str.vote': 'Abstimmen',
   'str.unvote': 'Stimme entfernen',
