@@ -176,7 +176,8 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect(big.data).toContain('разделите');
 
     const list = await callTool(carl, 'list_source_files', { game: 'mcp-game' });
-    expect(list.data.files.map((f: any) => [f.path, f.format, f.strings])).toEqual([['Lang/en.json', 'json', 2], ['Scripts/notes.txt', 'plain-lines', 2], ['logo.png', '-', 0]]);
+    // Порядок путей из PostgreSQL зависит от локали кластера.
+    expect(list.data.files.map((f: any) => [f.path, f.format, f.strings]).sort()).toEqual([['Lang/en.json', 'json', 2], ['Scripts/notes.txt', 'plain-lines', 2], ['logo.png', '-', 0]]);
     expect(list.data.files.find((f: any) => f.path === 'logo.png').size).toBe(8);
 
     // утвердить строку, удалить файл, вернуть — утверждение на месте
