@@ -12,6 +12,7 @@ import { variantLimits } from './limits.js';
 const instructions = (L = variantLimits()) => `LocalizationForum — коллективный перевод игр: участники предлагают варианты строк, голосуют, модераторы утверждают.
 Правила для переводов:
 - сохраняйте плейсхолдеры, теги и переводы строк из оригинала ({0}, {PAWN_label}, %d, <color=…>, \\n) — иначе вариант не примется;
+- сверяйте sources (оригиналы на нескольких языках) и glossary в find_strings, полный глоссарий доступен через list_glossary;
 - учитывайте context строки (кто говорит, где строка в игре) и уже утверждённые переводы соседних строк для единообразия терминов;
 - ваши варианты публикуются от имени пользователя и помечаются на сайте значком «ИИ»; финальное решение принимают модераторы;
 - не предлагайте вариант, если уже есть хороший — лучше проголосуйте за него;
@@ -34,7 +35,7 @@ const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: type
 const failText = (msg: string) => ({ ...text(msg), isError: true });
 
 function buildServer(call: Call, login: string, base: string) {
-  const server = new McpServer({ name: 'localization-forum', version: '1.1.0' }, { instructions: instructions() });
+  const server = new McpServer({ name: 'localization-forum', version: '1.2.0' }, { instructions: instructions() });
   const guard = async (method: string, path: string, body?: unknown) => {
     const r = await call(method, path, body);
     if (r.status >= 400) throw new Error(r.data?.error ? `${r.data.error}${r.data.issues ? ': ' + r.data.issues.map((i: any) => i.message).join('; ') : ''}` : `HTTP ${r.status}`);
@@ -95,6 +96,8 @@ function buildServer(call: Call, login: string, base: string) {
           file: s.file,
           key: s.key,
           source: s.source,
+          sources: s.sources,
+          glossary: s.glossary?.length ? s.glossary : undefined,
           context: s.context ?? undefined,
           approved: s.approved_text ?? undefined,
           stale: s.stale || undefined,
@@ -245,6 +248,47 @@ function buildServer(call: Call, login: string, base: string) {
     'Заново разобрать все загруженные оригиналы по текущей карте форматов. Утверждённые переводы сохраняются там, где ключ и оригинал строки не изменились.',
     { game: z.string() },
     async ({ game }) => guard('POST', `${g(game)}/reparse`),
+  );
+
+  tool(
+    'list_glossary', 'Глоссарий игры',
+    'Термины основного оригинала с переводами и примечаниями. Фильтры по языку соответствия и фрагменту любого поля.',
+    { game: z.string(), lang: z.string().optional(), query: z.string().optional(), limit: z.number().int().min(1).max(500).default(100), offset: z.number().int().nonnegative().default(0) },
+    async ({ game, lang, query, limit, offset }) => {
+      const qs = new URLSearchParams({ lang: lang ?? '', q: query ?? '', limit: String(limit), offset: String(offset) });
+      return guard('GET', `${g(game)}/glossary?${qs}`);
+    }, true,
+  );
+
+  tool(
+    'upsert_glossary', 'Добавить или исправить термины',
+    'Управляющий игрой. term — термин основного оригинала, lang — код языка соответствия, translation — текст, note — примечание. Запись с той же парой term и lang заменяется целиком.',
+    { game: z.string(), entries: z.array(z.object({ term: z.string().min(1), lang: z.string(), translation: z.string().min(1), note: z.string().optional() })).min(1).max(1000) },
+    async ({ game, entries }) => guard('POST', `${g(game)}/glossary`, { entries }),
+  );
+
+  tool(
+    'delete_glossary_entry', 'Удалить перевод термина',
+    'Управляющий игрой. Удаляет только указанную пару термина и языка.',
+    { game: z.string(), term: z.string().min(1), lang: z.string() },
+    async ({ game, term, lang }) => guard('DELETE', `${g(game)}/glossary`, { term, lang }),
+  );
+
+  tool(
+    'upload_source_language', 'Загрузить дополнительный оригинал',
+    'Управляющий игрой. Весь язык файлами, до 3 МБ за вызов, большие наборы делите по файлам. Совпадение по пути и ключу, для единственного файла допустимо ru.json вместо en.json. Обновляет только совпавшие строки. preview=true для проверки без сохранения. Основной оригинал загружайте через upload_source_files.',
+    { game: z.string(), lang: z.string(), files: z.array(z.object({ path: z.string().min(1), content: z.string() })).min(1), preview: z.boolean().default(false) },
+    async ({ game, lang, files, preview }) => {
+      if (Buffer.byteLength(JSON.stringify(files)) > MCP_UPLOAD_MB * 1_000_000) throw new Error('Разделите файлы на пачки до 3 МБ');
+      return guard('POST', `${g(game)}/source/language`, { lang, files, preview });
+    },
+  );
+
+  tool(
+    'remove_source_language', 'Убрать дополнительный оригинал',
+    'Управляющий игрой. Удаляет все дополнительные оригиналы указанного языка, сохраняя глоссарий и варианты перевода.',
+    { game: z.string(), lang: z.string() },
+    async ({ game, lang }) => guard('DELETE', `${g(game)}/source/language`, { lang }),
   );
 
   tool(

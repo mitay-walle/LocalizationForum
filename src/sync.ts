@@ -322,12 +322,16 @@ export interface MatchedTranslation {
  * Файл может прийти текстом (content) или байтами (data, base64) — тогда кодировка берётся из encoding или определяется.
  * Строки, совпадающие с оригиналом, по умолчанию пропускаются (это непереведённые места, а не перевод).
  */
-export async function matchTranslation(game: Game, lang: string, files: InFile[], opts: { keepUnchanged?: boolean } = {}) {
+export async function matchTranslation(game: Game, lang: string, files: InFile[], opts: { keepUnchanged?: boolean; reference?: boolean } = {}) {
   // формат каждого файла перевода — тот, которым разобран одноимённый оригинал (иначе — по карте игры)
   const src = new Map((await db()<{ path: string; format: string | null }[]>`select path, format from source_files where game_id = ${game.id}`).map((r) => [r.path, r.format]));
   const [g] = await db()<{ format: string; format_map: Record<string, string> }[]>`select format, format_map from games where id = ${game.id}`;
+  const originals = [...src].filter(([, format]) => format !== PASSTHROUGH);
   const prepared: Prepared[] = files.map((f) => {
-    const path = norm(f.path);
+    let path = norm(f.path);
+    // В однофайловой игре ru.json и en.json описывают один набор ключей.
+    if (opts.reference && files.length === 1 && originals.length === 1 && !src.has(path)
+        && extOf(path) === extOf(originals[0][0])) path = originals[0][0];
     let content = f.content ?? '';
     if (f.data != null) {
       const bytes = typeof f.data === 'string' ? new Uint8Array(Buffer.from(f.data, 'base64')) : f.data;
@@ -340,16 +344,21 @@ export async function matchTranslation(game: Game, lang: string, files: InFile[]
     select id, file, key, source, source_hash from strings where game_id = ${game.id} and not removed`;
   const byKey = new Map(strings.map((s) => [`${s.file}\u0000${s.key}`, s]));
   const rows: MatchedTranslation[] = [];
+  const unknownSample: string[] = [];
   let unknown = 0;
   let unchanged = 0;
   for (const p of parsed) {
     const s = byKey.get(`${p.file}\u0000${p.key}`);
-    if (!s) { unknown++; continue; }
-    if (p.source === 'TODO' || !p.source.trim()) continue;
+    if (!s) {
+      unknown++;
+      if (unknownSample.length < 10) unknownSample.push(`${p.file} / ${p.key}`);
+      continue;
+    }
+    if (!opts.reference && (p.source === 'TODO' || !p.source.trim())) continue;
     if (!opts.keepUnchanged && p.source === s.source) { unchanged++; continue; }
     rows.push({ string_id: s.id, file: s.file, key: s.key, source: s.source, source_hash: s.source_hash, text: p.source });
   }
-  return { rows, unknown, unchanged, errors, formats: new Map(prepared.map((f) => [f.path, f.format])) };
+  return { rows, unknown, unknownSample, total: strings.length, unchanged, errors, formats: new Map(prepared.map((f) => [f.path, f.format])) };
 }
 
 /** Импорт готового перевода сразу утверждённым (для управляющих игрой). overwrite — заменить уже утверждённое. */

@@ -332,6 +332,7 @@ async function route() {
     if (parts[0] === 'new') await renderNewGame();
     else if (parts[0] === 'formats') await renderFormats(parts[1], q);
     else if (parts[0] === 'tokens') await renderTokens();
+    else if (parts[0] === 'g' && parts[1] && parts[2] === 'glossary') await renderGlossary(parts[1]);
     else if (parts[0] === 'g' && parts[1] && parts[2] === 'settings') await renderSettings(parts[1], q);
     else if (parts[0] === 'g' && parts[1] && !parts[2]) await renderOverview(parts[1]);
     else if (parts[0] === 'g' && parts[1]) await renderGame(parts[1], parts[2], q);
@@ -387,6 +388,109 @@ const FILTERS = ['all', 'untranslated', 'voting', 'approved', 'stale'];
 
 let state = null; // { slug, lang, game, data, params }
 
+async function renderGlossary(slug) {
+  const base = `/games/${encodeURIComponent(slug)}`;
+  const { game, canManage, ban } = await api(base);
+  const editable = canManage && !ban;
+  const url = base + '/glossary';
+  const heading = t('gl.title');
+  docTitle(`${game.title} — ${heading}`);
+  crumbs.innerHTML = `${gamesCrumb()} / <a href="#/g/${encodeURIComponent(slug)}">${esc(game.title)}</a> / ${heading}`;
+  view.innerHTML = `<section class="panel glossary">
+    <h1>${heading} · ${esc(game.title)}</h1>
+    <div class="toolbar">
+      <input type="search" class="search" placeholder="${esc(t('gl.search'))}">
+      <span class="muted" data-count></span>
+      ${editable ? `<button class="btn primary" data-new>${t('gl.add')}</button>` : ''}
+    </div>
+    ${editable ? `<form class="form" hidden>
+      <label>${esc(langName(game.source_lang))}<input name="term" maxlength="250" required></label>
+      <label>${t('gl.lang')}<input name="lang" placeholder="ru" required></label>
+      <label>${t('gl.value')}<input name="translation" maxlength="500" required></label>
+      <label>${t('gl.note')}<input name="note" maxlength="1000"></label>
+      <div class="actions"><button class="btn primary">${t('common.save')}</button>
+      <button type="button" class="btn" data-cancel>${t('common.cancel')}</button></div>
+    </form>
+    <details><summary>${t('gl.import')}</summary>
+      <p class="muted">${t('gl.format')}</p>
+      <input type="file" accept=".json">
+      <button class="btn" data-upload disabled>${t('set.upload')}</button>
+    </details>` : ''}
+    <div data-rows></div>
+  </section>`;
+  const box = view.querySelector('.glossary');
+  const search = box.querySelector('input[type=search]');
+  const rows = box.querySelector('[data-rows]');
+  let entries = [];
+  function draw() {
+    const q = search.value.toLowerCase().trim();
+    const found = entries.filter((e) => Object.values(e).some((v) => v.toLowerCase().includes(q)));
+    box.querySelector('[data-count]').textContent = `${found.length} / ${entries.length}`;
+    rows.innerHTML = found.map((e) => `<div class="term-row">
+      <b>${esc(e.term)}</b><span><small class="source-lang">${esc(e.lang)}</small> ${esc(e.translation)}
+      ${e.note ? `<br><small class="muted">${esc(e.note)}</small>` : ''}</span>
+      ${editable ? `<div class="actions"><button class="link" data-edit>${t('gl.edit')}</button>
+        <button class="link" data-delete>${t('orig.delete')}</button></div>` : ''}</div>`).join('');
+    rows.onclick = async (event) => {
+      const row = event.target.closest('.term-row');
+      if (!editable || !row) return;
+      const item = found[Array.prototype.indexOf.call(rows.children, row)];
+      if (event.target.hasAttribute('data-edit')) edit(item);
+      if (event.target.hasAttribute('data-delete') && confirm(t('gl.remove', item))) {
+        try {
+          await api(url, { method: 'DELETE', body: item });
+          form.hidden = true;
+          await load();
+        } catch (err) { toast(err.message); }
+      }
+    };
+  }
+  async function load() {
+    const all = [];
+    let page;
+    do {
+      page = await api(`${url}?offset=${all.length}`);
+      all.push(...page.entries);
+    } while (all.length < page.total && page.entries.length);
+    entries = all;
+    draw();
+  }
+  const form = box.querySelector('form');
+  function edit(item) {
+    form.hidden = false;
+    for (const key of ['term', 'lang', 'translation', 'note']) form.elements[key].value = item?.[key] ?? '';
+    form.elements.term.readOnly = form.elements.lang.readOnly = !!item;
+    form.elements[item ? 'translation' : 'term'].focus();
+  }
+  search.oninput = draw;
+  if (editable) {
+    const save = async (items) => {
+      const { saved } = await api(url, { method: 'POST', body: { entries: items } });
+      form.hidden = true;
+      toast(t('gl.saved', { saved }));
+      await load();
+    };
+    box.querySelector('[data-new]').onclick = () => edit();
+    box.querySelector('[data-cancel]').onclick = () => { form.hidden = true; };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      try { await save([Object.fromEntries(new FormData(form))]); } catch (err) { toast(err.message); }
+    };
+    const file = box.querySelector('input[type=file]');
+    const upload = box.querySelector('[data-upload]');
+    file.onchange = () => { upload.disabled = !file.files.length; };
+    upload.onclick = async () => {
+      upload.disabled = true;
+      try {
+        await save(JSON.parse(await file.files[0].text()));
+        file.value = '';
+      } catch (err) { toast(err.message); }
+      finally { upload.disabled = !file.files.length; }
+    };
+  }
+  await load();
+}
+
 async function renderGame(slug, lang, q) {
   const { game, stats, canManage, status, moderates, ban } = await api(`/games/${encodeURIComponent(slug)}`);
   if (!lang || !game.languages.includes(lang)) {
@@ -430,6 +534,7 @@ async function renderGame(slug, lang, q) {
           <span class="spacer"></span>
           ${!st.approved ? '' : !snapshot.on ? `<button class="btn small" data-act="download" data-slug="${esc(slug)}" data-lang="${esc(lang)}">${t('game.download')}</button>`
             : game.repo ? `<a class="btn small" href="https://github.com/${esc(game.repo)}/releases?q=${encodeURIComponent(lang + '-')}&expanded=true" target="_blank" rel="noopener">${t('game.download')}</a>` : ''}
+          <a class="btn small" href="#/g/${encodeURIComponent(slug)}/glossary">${t('gl.title')}</a>
           ${canManage ? `<a class="btn small" href="${settingsHref}">${t('game.settings')}</a>` : ''}
         </div>
         ${renderStageBanner(status?.[lang], canMod)}
@@ -563,7 +668,9 @@ function renderString(s) {
   return `<article class="str" data-string="${s.id}">
     <div class="str-src">
       <div class="str-head"><span class="mono" title="${esc(s.file)}">${esc(s.key)}</span>${s.context ? `<span class="context">${esc(s.context)}</span>` : ''}</div>
-      <div class="source">${esc(s.source)}</div>
+      ${Object.entries(s.sources || { [state.game.source_lang]: s.source }).map(([code, value]) =>
+        `<div class="source" lang="${esc(code)}">${state.game.source_languages?.length > 1 ? `<b class="source-lang">${esc(code)}</b> ` : ''}${esc(value)}</div>`).join('')}
+      ${s.glossary?.length ? `<div class="terms">${s.glossary.map((e) => `<span><b>${esc(e.term)}</b> → ${esc(e.translation)} <small>${esc(e.lang)}</small>${e.note ? ' · ' + esc(e.note) : ''}</span>`).join('')}</div>` : ''}
     </div>
     <div class="str-tr">
     ${approved}
@@ -910,7 +1017,7 @@ async function renderNewGame() {
 }
 
 async function renderSettings(slug, q = new URLSearchParams()) {
-  const [data, { bans }, { stats, formats: extStats }] = await Promise.all([
+  const [data, { bans }, { stats, references = [], formats: extStats }] = await Promise.all([
     api(`/games/${encodeURIComponent(slug)}/manage`),
     api(`/games/${encodeURIComponent(slug)}/bans`),
     api(`/games/${encodeURIComponent(slug)}`),
@@ -931,7 +1038,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         <h2>${t('set.main')}</h2>
         <label>${t('new.name')}<input name="title" value="${esc(game.title)}" required maxlength="200"></label>
         <div class="row2">
-          <div class="field"><span class="field-label">${t('new.languages')}</span>${langPicker('languages', game.languages, game.source_lang)}
+          <div class="field"><span class="field-label">${t('new.languages')}</span>${langPicker('languages', game.languages, [game.source_lang, ...references.map((r) => r.lang)])}
             <small>${t('set.languagesHint')}</small></div>
           <label>${t('set.repo')}<input name="repo" value="${esc(game.repo || '')}" placeholder="owner/name"></label>
         </div>
@@ -985,6 +1092,16 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         ${filePicker()}
         <label class="check"><input type="checkbox" name="replace"> ${t('set.replace')}</label>
         <div class="actions"><button class="btn primary">${t('set.upload')}</button>${files ? `<button type="button" class="btn" data-reparse title="${esc(t('set.reparseTitle'))}">${t('set.reparse')}</button>` : ''}</div>
+        <ul class="issues"></ul>
+      </form>
+
+      <form class="panel form" data-form="reference">
+        <h2>${t('ref.title')}</h2>
+        <p class="muted">${t('ref.help', { lang: esc(langName(game.source_lang)) })}</p>
+        <div data-refs></div>
+        <label>${t('new.sourceLang')}<input name="lang" placeholder="ru" required></label>
+        ${filePicker(textExtensions(game.format_map))}
+        <div class="actions"><button class="btn primary">${t('ref.preview')}</button></div>
         <ul class="issues"></ul>
       </form>
 
@@ -1436,6 +1553,62 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     }
   });
   loadOrig().catch((err) => report(of, [['error', err.message]]));
+
+  const refForm = forms.reference;
+  const refUrl = `/games/${encodeURIComponent(slug)}/source/language`;
+  const showRefs = () => {
+    const picker = forms.settings.querySelector('[data-lp]');
+    picker.dataset.source = [game.source_lang, ...references.map((r) => r.lang)].join(',');
+    lpRender(picker);
+    refForm.querySelector('[data-refs]').innerHTML = references.map((r) =>
+      `<div class="actions"><b>${esc(langName(r.lang))}</b> ${r.count} / ${strings}
+        <button type="button" class="link" data-remove-ref="${esc(r.lang)}">${t('orig.delete')}</button></div>`).join('');
+  };
+  showRefs();
+  let pending = null;
+  const resetPreview = () => {
+    pending = null;
+    refForm.querySelector('.primary').textContent = t('ref.preview');
+    report(refForm, []);
+  };
+  refForm.addEventListener('input', resetPreview);
+  refForm.addEventListener('change', resetPreview);
+  refForm.addEventListener('click', async (e) => {
+    const lang = e.target.dataset.removeRef;
+    if (!lang || !confirm(t('ref.remove', { lang: langName(lang) }))) return;
+    try {
+      await api(refUrl, { method: 'DELETE', body: { lang } });
+      references.splice(references.findIndex((r) => r.lang === lang), 1);
+      resetPreview();
+      showRefs();
+    } catch (err) { report(refForm, [['error', err.message]]); }
+  });
+  onSubmit('reference', async (f) => {
+    const lang = f.elements.lang.value.trim();
+    const preview = !pending;
+    const files = pending || (await collectFiles(f, { map: game.format_map || {}, formats, translation: true })).files;
+    if (!files.length) throw new Error(t('set.noFiles', { ext: textExtensions(game.format_map).join(', ') }));
+    if (new Set(files.map((file) => file.path)).size !== files.length) throw new Error(t('ref.duplicate'));
+    let matched = 0, unknown = 0, total = 0;
+    const samples = [];
+    for (const part of batches(files)) {
+      const result = await api(refUrl, { method: 'POST', body: { lang, files: part, preview } });
+      matched += result.matched;
+      unknown += result.unknown;
+      total = result.total;
+      samples.push(...result.unknownSample);
+    }
+    pending = preview && matched ? files : null;
+    f.querySelector('.primary').textContent = pending ? t('set.upload') : t('ref.preview');
+    report(f, [[unknown || total !== matched ? 'warn' : 'ok', t('ref.count', { matched, unknown, missing: total - matched })],
+      ...samples.slice(0, 10).map((s) => ['warn', s])]);
+    if (!preview) {
+      const fresh = await api(`/games/${encodeURIComponent(slug)}`);
+      references.splice(0, references.length, ...fresh.references);
+      showRefs();
+      toast(t('set.sourceUploaded'));
+    }
+  });
 
   onSubmit('translation', async (f) => {
     // готовый перевод — только текстовые файлы переводимых форматов (картинки и «как есть» пропускаются)
@@ -1988,7 +2161,7 @@ function linksFromForm(form) {
 /** Проверить код нового языка; возвращает текст ошибки или ''. */
 function langCodeError(code, current, sourceLang) {
   if (!LANG_CODE_RE.test(code)) return t('lp.badCode');
-  if (code === sourceLang) return t('lp.isSource');
+  if (String(sourceLang).split(',').includes(code)) return t('lp.isSource');
   if (current.includes(code)) return t('lp.already');
   return '';
 }
@@ -1997,7 +2170,7 @@ function langCodeError(code, current, sourceLang) {
 const langAddOptions = (current, sourceLang) =>
   `<option value="">${t('lp.pick')}</option>` +
   Object.keys(LANG_NAMES)
-    .filter((c) => !current.includes(c) && c !== sourceLang)
+    .filter((c) => !current.includes(c) && !String(sourceLang).split(',').includes(c))
     .map((c) => `<option value="${esc(c)}">${esc(LANG_NAMES[c])} — ${esc(c)}</option>`)
     .join('');
 
@@ -2143,10 +2316,11 @@ async function renderOverview(slug) {
       ${coverImg(game, 'hero-cover')}
       <div class="hero-body">
         <h1>${esc(game.title)}</h1>
-        <p class="muted">${t('ov.source', { lang: esc(langName(game.source_lang)) })} · ${t('home.strings', { n: stats[0]?.total ?? 0 })}</p>
+        <p class="muted">${t('ov.source', { lang: (game.source_languages || [game.source_lang]).map((l) => esc(langName(l))).join(', ') })} · ${t('home.strings', { n: stats[0]?.total ?? 0 })}</p>
         ${formatsLine(extFormats, fmtList)}
         ${game.description ? `<p class="hero-desc">${esc(game.description)}</p>` : ''}
         <div class="actions">
+          <a class="btn" href="#/g/${encodeURIComponent(slug)}/glossary">${t('gl.title')}</a>
           ${(game.links || []).map(linkBtn).join('')}
           ${gh ? `<a class="btn" href="${esc(gh)}" target="_blank" rel="noopener">${t('ov.github')}</a><a class="btn primary" href="${esc(gh)}/releases" target="_blank" rel="noopener">${t('ov.releases')}</a>` : ''}
           ${canManage ? `<a class="btn" href="#/g/${encodeURIComponent(slug)}/settings">${t('game.settings')}</a>` : ''}
@@ -2156,7 +2330,7 @@ async function renderOverview(slug) {
     <section class="panel ov-langs">
       <h2>${t('ov.languages')}</h2>
       ${rows || `<p class="muted">${t('ov.noLanguages')}</p>`}
-      ${canManage ? `<div class="ov-addlang"><span class="field-label">${t('ov.addLang')}</span>${langAddBox(game.languages, game.source_lang, 'data-ov-add')}</div>` : ''}
+      ${canManage ? `<div class="ov-addlang"><span class="field-label">${t('ov.addLang')}</span>${langAddBox(game.languages, game.source_languages || game.source_lang, 'data-ov-add')}</div>` : ''}
     </section>
     <section class="panel">
       <h2>${t('ov.credits')}</h2>
@@ -2179,7 +2353,7 @@ async function saveLanguages(languages, force = false) {
 }
 
 async function overviewAddLang(box, code) {
-  const err = langCodeError(code, overview.game.languages, overview.game.source_lang);
+  const err = langCodeError(code, overview.game.languages, overview.game.source_languages || overview.game.source_lang);
   const errBox = box.parentElement.querySelector('.lp-err');
   errBox.textContent = err;
   if (err) return;

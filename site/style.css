@@ -444,3 +444,13 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
   .orig-act .link { display: block; margin: 2px 0 2px auto; }
 }
 .fmap-add .btn { margin-bottom: 4px; }
+
+.source-lang { font: bold .83rem var(--mono); color: var(--accent); margin-right: 5px; }
+.terms { display: flex; flex-wrap: wrap; gap: 5px 14px; margin-top: 12px; color: var(--accent); font-size: .9rem; }
+.glossary .form[hidden] { display: none; }
+.glossary details, .glossary form { margin: 18px 0; }
+.glossary summary { cursor: pointer; color: var(--accent); }
+.term-row { display: grid; grid-template-columns: 1fr 1.5fr auto; align-items: baseline; gap: 12px; padding: 12px 0; border-top: 1px solid var(--sep); overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .term-row { grid-template-columns: 1fr; gap: 6px; }
+}

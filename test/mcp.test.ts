@@ -281,6 +281,50 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect(after.strings[0].variants).toMatchObject([{ id: vid, author: 'ann', votes: 1, ai: true, was_approved_in_revision: 1 }]);
   });
 
+  it('loads a whole parallel source and manages glossary without modifying votes, approvals or export', async () => {
+    const owner = (await json(await req('/api/tokens', { method: 'POST', headers: { Authorization: `Bearer ${boss}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'sources' }) }))).body.token;
+    const game = 'parallel';
+    const invoke = async (name: string, args = {}, token = owner) => callTool(token, name, { game, ...args });
+    const file = (path: string, data: object) => ({ path, content: JSON.stringify(data) });
+    await invoke('create_game', { slug: game, title: 'Parallel', languages: ['de'] });
+    const en = file('en.json', { a: 'Fairy Garden', b: 'Tiralin', c: 'Spell' });
+    await invoke('upload_source_files', { files: [en] });
+    const read = async (query = '') => (await invoke('find_strings', { lang: 'de', filter: 'all', query })).data;
+    const id = (await read()).strings[0].id;
+    await invoke('propose_translations', { lang: 'de', items: [{ string_id: id, text: 'Feengarten' }] });
+    const vid = (await read()).strings[0].variants[0].id;
+    await invoke('vote', { variant_id: vid }, apiToken);
+    await invoke('approve_translation', { lang: 'de', string_id: id, variant_id: vid });
+    const download = async () => (await invoke('download_approved_file', { lang: 'de', path: 'en.json' })).data.base64;
+    const before = await download();
+    const ru = { lang: 'ru', files: [file('ru.json', { a: 'Сад фей', b: 'Tiralin', c: 'Заклинание', x: 'Extra' })] };
+    const entry = { term: 'Fairy', lang: 'ru', translation: 'Фея' };
+    for (const [tool, args] of [['upsert_glossary', { entries: [entry] }], ['upload_source_language', ru],
+      ['remove_source_language', ru], ['delete_glossary_entry', entry]] as const)
+      expect((await invoke(tool, args, apiToken)).isError).toBe(true);
+    for (const lang of ['en', 'de']) expect((await invoke('upload_source_language', { ...ru, lang })).isError).toBe(true);
+    expect((await invoke('upload_source_language', { ...ru, preview: true })).data).toMatchObject({ matched: 3, missing: 0, unknown: 1, saved: 0 });
+    expect((await read('Сад')).total).toBe(0);
+    expect((await invoke('upload_source_language', ru)).data.saved).toBe(3);
+    expect((await invoke('get_game')).data.game.source_languages).toEqual(['en', 'ru']);
+    expect((await invoke('add_language', { lang: 'ru' })).isError).toBe(true);
+    expect((await invoke('upsert_glossary', { entries: [entry, { ...entry, term: 'Air', translation: 'Воздух' }] })).data.saved).toBe(2);
+    expect((await invoke('upsert_glossary', { entries: [{ ...entry, note: 'Creature' }] })).data.saved).toBe(1);
+    expect((await invoke('list_glossary', { query: 'Фея' }, apiToken)).data.total).toBe(1);
+    const result = await read('Сад');
+    expect(result.strings[0]).toMatchObject({ sources: { en: 'Fairy Garden', ru: 'Сад фей' }, approved: 'Feengarten',
+      variants: [{ id: vid, votes: 1 }], glossary: [{ ...entry, note: 'Creature' }] });
+    expect(await download()).toBe(before);
+    expect((await invoke('delete_glossary_entry', entry)).data.deleted).toBe(1);
+    expect((await invoke('list_glossary')).data.total).toBe(1);
+    await invoke('upload_source_files', { files: [file('en.json', { a: 'Garden', b: 'Tiralin', c: 'Spell' }), file('more.json', { b: 'Wood' })] });
+    expect((await read('Сад')).total).toBe(0);
+    const multi = { lang: 'ru', files: [file('en.json', { b: 'Тиралин' }), file('more.json', { b: 'Лес' })] };
+    expect((await invoke('upload_source_language', multi)).data).toMatchObject({ saved: 2, missing: 2 });
+    expect((await read('Лес')).strings[0].file).toBe('more.json');
+    expect((await invoke('remove_source_language', { lang: 'ru' })).data.deleted).toBe(4);
+  });
+
   it('token via ?token= query and revocation', async () => {
     const r = await req(`/api/mcp?token=${apiToken}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) });
     expect(r.status).toBe(200);

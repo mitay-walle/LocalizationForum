@@ -306,7 +306,10 @@ app.get('/games/:slug', async (c) => {
   const moderates = Object.fromEntries(await Promise.all(g.languages.map(async (l) => [l, await isModerator(user, g.id, l)])));
   const ban = user ? await activeBan(user.id, g.id) : null;
   const formats = await extensionStats(g);
-  return c.json({ game: g, stats, formats, status, moderates, canManage: await isModerator(user, g.id, '*'), ban, limits: variantLimits() });
+  const references = await db()<{ lang: string; count: number }[]>`
+    select r.lang, count(*) filter (where not s.removed and r.source_hash = s.source_hash)::int as count
+    from string_sources r join strings s on s.id = r.string_id where s.game_id = ${g.id} group by r.lang order by r.lang`;
+  return c.json({ game: { ...g, source_languages: [g.source_lang, ...references.map((r) => r.lang)] }, references, stats, formats, status, moderates, canManage: await isModerator(user, g.id, '*'), ban, limits: variantLimits() });
 });
 
 app.get('/games/:slug/files', async (c) => {
@@ -343,10 +346,12 @@ app.get('/games/:slug/strings', async (c) => {
   const like = `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
 
   const rows = await sql<{
-    id: number; file: string; key: string; source: string; context: string | null;
+    id: number; file: string; key: string; source: string; context: string | null; extra_sources: Record<string, string> | null;
     approved_text: string | null; approved_variant: number | null; stale: boolean | null; approved_by: string | null; total: number;
   }[]>`
     select s.id, s.file, s.key, s.source, s.context,
+      (select jsonb_object_agg(r.lang, r.text) from string_sources r
+       where r.string_id = s.id and r.source_hash = s.source_hash) as extra_sources,
       a.text as approved_text, a.variant_id as approved_variant,
       (a.source_hash <> s.source_hash) as stale, m.login as approved_by,
       count(*) over ()::int as total
@@ -356,7 +361,8 @@ app.get('/games/:slug/strings', async (c) => {
     where s.game_id = ${g.id} and not s.removed
       and (${file}::text is null or s.file = ${file})
       and ${cond!}
-      and (${q} = '' or s.key ilike ${like} or s.source ilike ${like} or a.text ilike ${like})
+      and (${q} = '' or s.key ilike ${like} or s.source ilike ${like} or a.text ilike ${like}
+        or exists (select from string_sources r where r.string_id = s.id and r.source_hash = s.source_hash and r.text ilike ${like}))
     order by s.file, s.position
     limit ${PAGE} offset ${(page - 1) * PAGE}`;
 
@@ -373,6 +379,7 @@ app.get('/games/:slug/strings', async (c) => {
         order by votes desc, v.created_at`
     : [];
 
+  const glossary = await glossaryRows(g.id);
   const byString = new Map<number, Variant[]>();
   for (const v of variants) {
     if (!byString.has(v.string_id)) byString.set(v.string_id, []);
@@ -387,7 +394,11 @@ app.get('/games/:slug/strings', async (c) => {
     status: await langStatus(g.id, lang),
     revision: await langRevision(g.id, lang),
     limits: variantLimits(),
-    strings: rows.map(({ total: _t, ...r }) => ({ ...r, variants: byString.get(r.id) ?? [] })),
+    strings: rows.map(({ total: _t, extra_sources, ...r }) => ({
+      ...r, sources: { [g.source_lang]: r.source, ...extra_sources },
+      glossary: matchingTerms(glossary, r.source, [lang, ...Object.keys(extra_sources ?? {})]),
+      variants: byString.get(r.id) ?? [],
+    })),
   });
 });
 
@@ -694,6 +705,10 @@ async function upsertGame(meta: GameMeta, rules: Record<string, Rule[]> = {}): P
   // карта из game.json дополняет карту на форуме (её записи главнее), остальные расширения остаются как были
   const map = meta.format_map !== undefined ? await cleanFormatMap(meta.format_map) : {};
   if (!Array.isArray(meta.languages) || !meta.languages.length) fail(400, 'languages: непустой список');
+  const [existing] = await db()`select g.source_lang from games g join strings s on s.game_id = g.id
+    join string_sources r on r.string_id = s.id where g.slug = ${meta.slug}
+    and (r.lang = any(${meta.languages}) or r.lang = ${meta.sourceLang ?? 'en'}) limit 1`;
+  if (existing) fail(409, 'Дополнительный оригинал не может одновременно быть основным или языком перевода');
   const [g] = await db()<Game[]>`
     insert into games (slug, title, format, format_map, source_lang, languages, repo, rules)
     values (${meta.slug}, ${meta.title ?? meta.slug}, ${meta.format || ''}, ${db().json(map as never)}, ${meta.sourceLang ?? 'en'},
@@ -865,6 +880,11 @@ app.post('/games/:slug/settings', async (c) => {
   const title = b.title !== undefined ? String(b.title).trim() : game.title;
   if (!title || title.length > 200) fail(400, 'Укажите название игры');
   const languages = b.languages !== undefined ? cleanLanguages(b.languages, game.source_lang) : game.languages;
+  if (b.languages !== undefined) {
+    const [conflict] = await db()`select r.lang from string_sources r join strings s on s.id = r.string_id
+      where s.game_id = ${game.id} and r.lang = any(${languages}) limit 1`;
+    if (conflict) fail(409, `Язык ${conflict.lang} уже используется как оригинал`);
+  }
   // Убрать язык, у которого есть утверждённые переводы, можно только явно (force) — переводы сохранятся, но будут скрыты
   const dropped = game.languages.filter((l) => !languages.includes(l));
   if (dropped.length && !b.force) {
@@ -924,6 +944,95 @@ app.post('/games/:slug/settings', async (c) => {
     return c.json({ ok: true, format_map: formatMap, reparse: 0, reparsed });
   }
   return c.json({ ok: true, format_map: formatMap, reparse });
+});
+
+type Term = { term: string; lang: string; translation: string; note: string };
+
+function glossaryRows(gameId: number) {
+  return db()<Term[]>`select term, lang, translation, note from glossary where game_id = ${gameId} order by term, lang`;
+}
+
+function matchingTerms(entries: Term[], source: string, languages: string[]) {
+  const text = source.toLowerCase();
+  return entries.filter((entry) => {
+    if (!languages.includes(entry.lang)) return false;
+    const term = entry.term.toLowerCase();
+    for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
+      if (!/[\p{L}\p{N}]/u.test(text[i - 1] ?? '') && !/[\p{L}\p{N}]/u.test(text[i + term.length] ?? '')) return true;
+    }
+    return false;
+  });
+}
+
+app.get('/games/:slug/glossary', async (c) => {
+  const game = await gameBySlug(c.req.param('slug'));
+  const lang = c.req.query('lang');
+  const q = c.req.query('q')?.toLowerCase();
+  const entries = (await glossaryRows(game.id)).filter((r) => (!lang || r.lang === lang)
+    && (!q || [r.term, r.translation, r.note].some((v) => v.toLowerCase().includes(q))));
+  const offset = Math.max(0, Number(c.req.query('offset')) || 0);
+  const limit = Math.min(1000, Math.max(1, Number(c.req.query('limit')) || 1000));
+  return c.json({ source_lang: game.source_lang, total: entries.length, entries: entries.slice(offset, offset + limit) });
+});
+
+app.post('/games/:slug/glossary', async (c) => {
+  const { game } = await requireManager(c);
+  const { entries } = await body<{ entries: Term[] }>(c);
+  if (!Array.isArray(entries) || !entries.length || entries.length > 1000) fail(400, 'Передайте от 1 до 1000 терминов');
+  const seen = new Set<string>();
+  const rows = entries.map((r) => {
+    if (!r || typeof r.term !== 'string' || typeof r.translation !== 'string' || typeof r.lang !== 'string'
+      || !LANG_RE.test(r.lang) || r.lang === game.source_lang || (r.note != null && typeof r.note !== 'string'))
+      fail(400, 'Нужны термин, язык и перевод');
+    const term = r.term.trim(), translation = r.translation.trim(), note = r.note?.trim() ?? '';
+    if (!term || !translation || term.length > 250 || translation.length > 500 || note.length > 1000)
+      fail(400, 'Проверьте длину термина (1–250), перевода (1–500) и заметки (до 1000)');
+    const key = r.lang + '/' + term;
+    if (seen.has(key)) fail(400, `Повтор термина ${key}`);
+    seen.add(key);
+    return { game_id: game.id, term, lang: r.lang, translation, note };
+  });
+  const sql = db();
+  await sql`insert into glossary ${sql(rows, 'game_id', 'term', 'lang', 'translation', 'note')}
+    on conflict (game_id, lang, term) do update set translation = excluded.translation, note = excluded.note`;
+  return c.json({ saved: rows.length });
+});
+
+app.delete('/games/:slug/glossary', async (c) => {
+  const { game } = await requireManager(c);
+  const { term, lang } = await body<{ term: string; lang: string }>(c);
+  if (typeof term !== 'string' || typeof lang !== 'string' || !term || !lang) fail(400, 'Нужны термин и язык');
+  const res = await db()`delete from glossary where game_id = ${game.id} and lang = ${lang} and term = ${term}`;
+  return c.json({ deleted: res.count });
+});
+
+app.post('/games/:slug/source/language', async (c) => {
+  const { game } = await requireManager(c);
+  const { lang, files, preview } = await body<{ lang: string; files: InFile[]; preview?: boolean }>(c);
+  if (typeof lang !== 'string' || !LANG_RE.test(lang) || lang === game.source_lang || game.languages.includes(lang))
+    fail(400, 'Нужен отдельный язык оригинала, который не используется для перевода');
+  if (!Array.isArray(files) || !files.length || files.some((f) => !f || typeof f.path !== 'string' || !f.path))
+    fail(400, 'Нужны файлы оригинала');
+  const { rows, total, unknown, unknownSample, errors } = await matchTranslation(game, lang, files, { keepUnchanged: true, reference: true });
+  if (errors.length) fail(422, errors.slice(0, 5).join('\n'));
+  if (new Set(rows.map((r) => r.string_id)).size !== rows.length) fail(422, 'Повторяющиеся ключи в файлах оригинала');
+  if (!preview && !rows.length) fail(422, 'Нет совпадающих строк. Проверьте пути файлов и ключи');
+  if (!preview) await db().begin(async (tx) => {
+    for (let i = 0; i < rows.length; i += 1000) {
+      const batch = rows.slice(i, i + 1000).map(({ string_id, text, source_hash }) => ({ string_id, lang, text, source_hash }));
+      await tx`insert into string_sources ${tx(batch, 'string_id', 'lang', 'text', 'source_hash')}
+        on conflict (string_id, lang) do update set text = excluded.text, source_hash = excluded.source_hash`;
+    }
+  });
+  return c.json({ lang, total, matched: rows.length, missing: total - rows.length, unknown, unknownSample, saved: preview ? 0 : rows.length });
+});
+
+app.delete('/games/:slug/source/language', async (c) => {
+  const { game } = await requireManager(c);
+  const { lang } = await body<{ lang: string }>(c);
+  if (typeof lang !== 'string' || !lang || lang === game.source_lang) fail(400, 'Укажите дополнительный язык');
+  const res = await db()`delete from string_sources r using strings s where s.id = r.string_id and s.game_id = ${game.id} and r.lang = ${lang}`;
+  return c.json({ deleted: res.count });
 });
 
 /**
