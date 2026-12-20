@@ -382,7 +382,7 @@ app.get('/games/:slug/strings', async (c) => {
           (select max(h.revision) from approved_history h where h.string_id = v.string_id and h.lang = v.lang and h.text = v.text) as was_approved_rev
         from variants v left join users u on u.id = v.author_id
         where v.string_id = any(${ids}) and v.lang = ${lang}
-        order by votes desc, v.created_at`
+        order by v.created_at, v.id`
     : [];
 
   const glossary = await glossaryRows(g.id);

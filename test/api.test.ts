@@ -78,7 +78,7 @@ describe.skipIf(!url)('api', async () => {
     expect(bad.headers.get('access-control-allow-origin')).toBeNull();
   });
 
-  it('propose, validate, vote', async () => {
+  it('keeps variants in creation order when the later proposal gets more votes', async () => {
     const starving = strings.find((s) => s.key === 'Starving');
     expect((await call('POST', `/strings/${starving.id}/variants`, { body: { lang: 'ru', text: 'x' } })).status).toBe(401);
 
@@ -101,8 +101,8 @@ describe.skipIf(!url)('api', async () => {
     expect(view.json.total).toBe(1);
     expect(view.json.canModerate).toBe(false);
     expect(view.json.strings[0].variants.map((v: any) => [v.author, v.votes, v.mine])).toEqual([
-      ['bob', 1, true],
       ['alice', 0, false],
+      ['bob', 1, true],
     ]);
     expect((await call('DELETE', `/variants/${ok.json.id}`, { token: bob })).status).toBe(403);
   });
@@ -137,7 +137,7 @@ describe.skipIf(!url)('api', async () => {
 
   it('moderation, export, credits', async () => {
     const starving = (await call('GET', `/games/rw/strings?lang=ru&q=starving`)).json.strings[0];
-    const best = starving.variants[0];
+    const best = starving.variants.find((v: any) => v.author === 'bob');
     expect((await call('POST', `/strings/${starving.id}/approve`, { token: alice, body: { lang: 'ru', variantId: best.id } })).status).toBe(403);
     expect((await call('POST', '/admin/moderators', { token: boss, body: { game: 'rw', lang: 'ru', login: 'alice' } })).status).toBe(200);
     expect((await call('POST', `/strings/${starving.id}/approve`, { token: alice, body: { lang: 'ru', variantId: best.id } })).status).toBe(200);
