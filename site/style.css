@@ -221,7 +221,10 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .variant-icon:hover { background: var(--accent-soft); }
 .variant-icon[data-act=delete]:hover { color: var(--bad); background: var(--bad-soft); }
 
-.draft-toggle { display: grid; place-items: center; width: 36px; height: 34px; margin-top: 8px; padding: 0; border: 0; background: var(--field); color: var(--accent); font-size: 1.35rem; cursor: pointer; }
+.draft-toggle, .ov-addlang summary { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; background: var(--field); color: var(--accent); cursor: pointer; }
+.draft-toggle { margin-top: 8px; }
+.add-icon { display: block; pointer-events: none; }
+.draft-toggle[aria-expanded=true] .add-icon path:last-child, .ov-addlang[open] .add-icon path:last-child { display: none; }
 .draft-toggle:is(:hover, [aria-expanded=true], .has-draft) { background: var(--accent-soft); }
 .draft-toggle.has-draft { box-shadow: inset 0 -2px var(--accent); }
 .propose { margin-top: 4px; padding: 10px; border: 1px solid var(--sep); background: var(--field); }
@@ -381,7 +384,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .ov-actions [data-ov-remove] { margin-left: 6px; color: var(--muted); }
 .ov-details summary { width: fit-content; color: var(--accent); cursor: pointer; font-size: .87rem; }
 .ov-details[open] summary, .ov-addlang[open] summary { margin-bottom: 8px; }
-.ov-addlang summary { display: grid; place-items: center; width: 36px; height: 36px; list-style: none; cursor: pointer; color: var(--accent); background: var(--field); font-size: 1.35rem; line-height: 1; }
+.ov-addlang summary { list-style: none; }
 .ov-addlang summary::-webkit-details-marker { display: none; }
 .ov-addlang summary:hover, .ov-addlang[open] summary { background: var(--accent-soft); }
 .hero-desc { white-space: pre-line; }

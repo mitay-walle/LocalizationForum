@@ -422,6 +422,7 @@ const icon = (label, path, attrs, tag = 'a') =>
     `<${tag} class="tool-icon" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></${tag}>`;
 const download = 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5';
 const repo = 'M7 8v8M17 8c0 5-10 1-10 8M4 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0';
+const addIcon = '<svg class="add-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="2"><path d="M2 9h14"/><path d="M9 2v14"/></svg>';
 const releaseTag = 'M3 3h9l9 9-9 9-9-9zM7 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0';
 const publish = 'M8 14l-2-2C9 6 14 2 22 2c0 8-4 13-10 16l-2-2M6 12H2l3-5 5-1M12 18v4l5-3 1-5M8 16l-5 5m0-4-1 2m5 2-2 1M14 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0';
 const newRevision = 'M5 2h9l5 5v15H5zM14 2v6h5M9 15h6m-3-3v6';
@@ -1156,7 +1157,7 @@ function renderString(s) {
     ${variants ? `<ul class="variants">${variants}</ul>` : ''}
     ${limitHint && !mod ? `<p class="muted limit-hint">${limitHint}</p>` : canPropose || mod ? `
     <button class="draft-toggle" type="button" aria-expanded="false" aria-controls="draft-${s.id}"
-      title="${esc(t('str.placeholder'))}" aria-label="${esc(t('str.placeholder'))}">+</button>
+      title="${esc(t('str.placeholder'))}" aria-label="${esc(t('str.placeholder'))}">${addIcon}</button>
     <div class="propose" id="draft-${s.id}" hidden>
       <div class="draft-tools">${tags.length && me ? draftTools() : ''}</div>
       <textarea rows="2" placeholder="${esc(me ? t('str.placeholder') : t('str.loginToPropose'))}" data-act="draft" data-id="${s.id}" ${me ? (tags.length ? 'hidden' : '') : 'disabled'}></textarea>
@@ -1306,7 +1307,6 @@ view.addEventListener('click', e => {
   if (!me) return login();
   const box = document.getElementById(button.getAttribute('aria-controls'));
   box.hidden = !box.hidden;
-  button.textContent = box.hidden ? '+' : '−';
   button.setAttribute('aria-expanded', String(!box.hidden));
   if (!box.hidden) box.querySelector('.rich-draft:not([hidden]), textarea:not([hidden])').focus();
 });
@@ -2824,7 +2824,7 @@ async function renderOverview(slug) {
     <section class="panel ov-langs">
       <h2>${t('ov.languages')}</h2>
       ${rows || `<p class="muted">${t('ov.noLanguages')}</p>`}
-      ${canManage ? `<details class="ov-addlang"><summary title="${addLanguage}" aria-label="${addLanguage}">+</summary>${langAddBox(game.languages, game.source_languages || game.source_lang, 'data-ov-add')}</details>` : ''}
+      ${canManage ? `<details class="ov-addlang"><summary title="${addLanguage}" aria-label="${addLanguage}">${addIcon}</summary>${langAddBox(game.languages, game.source_languages || game.source_lang, 'data-ov-add')}</details>` : ''}
     </section>
     ${creditRows ? `<section class="panel"><h2>${t('ov.credits')}</h2><ul class="ov-credits">${creditRows}</ul></section>` : ''}`;
 }

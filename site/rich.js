@@ -2,11 +2,11 @@
 // FNT000 for strings and FNT003 for dialogue. Other contexts can be
 // previewed using their font prefix or reassigned in the glossary.
 const zzFonts = [
-  { styleName: 'FNT000', bold: true, color: '#ffbf54', outline: '#24170e', spacing: .035 },
-  { styleName: 'FNT001', size: 1.3, bold: true, color: '#ff809e', outline: '#24170e', spacing: .06 },
-  { styleName: 'FNT002', size: .9, color: '#a6e57a', outline: '#211911' },
-  { styleName: 'FNT003', size: 1.15, bold: true, color: '#60d9ff', outline: '#102424' },
-  { styleName: 'FNT004', size: 1.6, italic: true, color: '#c7a2ff', outline: '#161616', spacing: .05 },
+  { styleName: 'FNT000', font: 'serif', size: 1.5, bold: true, color: '#ffe2a6', outline: '#302111', spacing: .02 },
+  { styleName: 'FNT001', font: 'serif', size: 1.6, italic: true, color: '#ffa471', outline: '#32190e', spacing: .015 },
+  { styleName: 'FNT002', font: 'sans-serif', size: 1.3, color: '#f5faff', outline: '#181c22' },
+  { styleName: 'FNT003', font: 'serif', size: 1.5, bold: true, color: '#7de4dc', outline: '#102424', spacing: .02 },
+  { styleName: 'FNT004', font: 'serif', size: 1.85, bold: true, color: '#d8bcff', outline: '#241733', spacing: .04 },
 ];
 const frames = { FSP000: 20, ITM000: 84, CLS000: 15, CLS001: 15, INF000: 20, LOG000: 2 };
 const contexts = {
