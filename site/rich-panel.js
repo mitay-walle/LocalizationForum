@@ -121,16 +121,44 @@ export function setupExamples(panel, render, esc, image) {
     }
     const fonts = category === 'fonts';
     examples.classList.toggle('font-rows', fonts);
-    const rows = rules.map((rule, i) => {
-      if (kind(rule) !== category) return '';
-      if (query && ![rule.prefix, rule.open, rule.token, rule.styleName, rule.font, rule.sprite].some(v => String(v || '').toLowerCase().includes(query))) return '';
-      const text = example(rule);
-      return `<button class="rich-example" aria-pressed="${index === i}" data-example="${i}">
-        <span><code>${esc(text)}</code><small>${esc(rule.prefix || '*')} · ${esc(rule.sprite || rule.styleName || rule.font || t(rule.break ? 'gl.newline' : 'gl.style'))}</small></span>
-        <span>${render(text, rule.prefix || '', rules)}</span>${fonts ? '<span>' + (image(rule) || '—') + '</span>' : ''}</button>`;
-    }).join('') || `<p class="muted">${t('gl.noRules')}</p>`;
+    examples.classList.toggle('sprite-grid', category === 'sprites');
+    const groups = new Map();
+    rules.forEach((rule, i) => {
+      if (kind(rule) !== category) return;
+      if (query && ![rule.prefix, rule.open, rule.token, rule.styleName, rule.font, rule.sprite].some(v => String(v || '').toLowerCase().includes(query))) return;
+      // Group the display only. Each binding keeps its own editable rule.
+      const id = fonts ? rule.styleName || rule.font || i : category === 'sprites' ? rule.prefix || '*' : i;
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(i);
+    });
+    const rows = [...groups].map(([id, indexes]) => {
+      if (category === 'sprites') {
+        return `<strong>${esc(id)}</strong>` + indexes.map(i => {
+          const r = rules[i];
+          const label = esc([r.token, id, r.sprite].join(' · '));
+          return `<button type="button" class="rich-example" aria-pressed="${index === i}" data-example="${i}" title="${label}" aria-label="${label}">
+            ${image(r) || '<span>—</span>'}<code>${esc(r.token)}</code></button>`;
+        }).join('');
+      }
+      const i = indexes.includes(index) ? index : indexes[0];
+      const rule = rules[i], text = example(rule);
+      if (!fonts) return `<button class="rich-example" aria-pressed="${index === i}" data-example="${i}">
+        <span><code>${esc(text)}</code><small>${esc(rule.prefix || '*')} · ${t('gl.newline')}</small></span>
+        <span>${render(text, rule.prefix || '', rules)}</span></button>`;
+      const name = esc(rule.styleName || rule.font || t('gl.style'));
+      const bindings = indexes.map(j => {
+        const r = rules[j];
+        return `<button type="button" data-example="${j}" aria-pressed="${index === j}">
+          <code>${esc(r.open)}…${esc(r.close)}</code> ${esc(r.prefix || '*')}</button>`;
+      }).join('');
+      return `<div class="rich-example font-group">
+        <div><b>${name}</b>${bindings}</div>
+        <button type="button" data-example="${i}" aria-label="${name}">
+          <span>${render(text, rule.prefix || '', rules)}</span><span>${image(rule) || '—'}</span>
+        </button></div>`;
+    }).join('');
     const header = fonts ? `<div class="rich-example sample-header"><span>${t('str.markup')}</span><span>${t('gl.forum')}</span><span>${t('gl.gamePreview')}</span></div>` : '';
-    examples.innerHTML = header + rows;
+    examples.innerHTML = header + (rows || `<p class="muted">${t('gl.noRules')}</p>`);
     preview();
   }
   function select(i, fill = true) {
