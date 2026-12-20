@@ -2779,7 +2779,6 @@ async function renderOverview(slug) {
             <span class="bar"><i style="width:${p}%"></i></span>
           </span>
           <span class="ov-stage">${stageChip(status?.[l]?.status)}<small class="rev-label">${t('rev.label', { n: status?.[l]?.revision ?? 1 })}</small></span>
-          <span class="btn small primary">${t('ov.translate')}</span>
         </a>
         <span class="ov-actions">
           ${gh ? icon(t('ov.downloadTitle', { lang: langName(l) }), releaseTag, `href="${esc(gh)}/releases?q=${encodeURIComponent(l + '-')}&expanded=true" target="_blank" rel="noopener"`) : ''}
@@ -2793,6 +2792,7 @@ async function renderOverview(slug) {
     })
     .join('');
 
+  const addLanguage = esc(t('ov.addLang').replace(/^\+\s*/, ''));
   const creditRows = game.languages
     .map((l) => {
       const c = credits[l];
@@ -2824,7 +2824,7 @@ async function renderOverview(slug) {
     <section class="panel ov-langs">
       <h2>${t('ov.languages')}</h2>
       ${rows || `<p class="muted">${t('ov.noLanguages')}</p>`}
-      ${canManage ? `<details class="ov-addlang"><summary>${t('ov.addLang')}</summary>${langAddBox(game.languages, game.source_languages || game.source_lang, 'data-ov-add')}</details>` : ''}
+      ${canManage ? `<details class="ov-addlang"><summary title="${addLanguage}" aria-label="${addLanguage}">+</summary>${langAddBox(game.languages, game.source_languages || game.source_lang, 'data-ov-add')}</details>` : ''}
     </section>
     ${creditRows ? `<section class="panel"><h2>${t('ov.credits')}</h2><ul class="ov-credits">${creditRows}</ul></section>` : ''}`;
 }

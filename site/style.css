@@ -379,15 +379,17 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .hero-heading .tool-icon, .ov-actions .tool-icon { background: var(--field); }
 .hero-heading .tool-icon:hover, .ov-actions .tool-icon:hover { background: var(--accent-soft); color: var(--accent); }
 .ov-actions [data-ov-remove] { margin-left: 6px; color: var(--muted); }
-.ov-details summary, .ov-addlang summary { width: fit-content; color: var(--accent); cursor: pointer; font-size: .87rem; }
+.ov-details summary { width: fit-content; color: var(--accent); cursor: pointer; font-size: .87rem; }
 .ov-details[open] summary, .ov-addlang[open] summary { margin-bottom: 8px; }
-.ov-addlang summary { list-style: none; }
+.ov-addlang summary { display: grid; place-items: center; width: 36px; height: 36px; list-style: none; cursor: pointer; color: var(--accent); background: var(--field); font-size: 1.35rem; line-height: 1; }
+.ov-addlang summary::-webkit-details-marker { display: none; }
+.ov-addlang summary:hover, .ov-addlang[open] summary { background: var(--accent-soft); }
 .hero-desc { white-space: pre-line; }
 .ov-langs { margin-bottom: 24px; }
 .ov-lang { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 14px 16px; background: var(--field); box-shadow: inset 3px 0 var(--accent); }
 .ov-lang + .ov-lang { margin-top: 8px; }
 .ov-lang:has(.ov-open:hover, .ov-open:focus-visible) { background: var(--accent-soft); box-shadow: inset 4px 0 var(--accent); }
-.ov-open { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 1.4fr) auto auto; align-items: center; gap: 8px 18px; color: var(--ink); }
+.ov-open { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 1.4fr) auto; align-items: center; gap: 8px 18px; color: var(--ink); }
 .ov-open:hover { text-decoration: none; }
 .ov-open::before { content: ''; position: absolute; inset: 0; }
 .ov-open > *, .ov-actions > *, .ov-lang .rev-box, .ov-confirm { position: relative; }
@@ -431,7 +433,6 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
   .game-hero { grid-template-columns: minmax(0, 1fr); }
   .ov-lang { grid-template-columns: minmax(0, 1fr); padding: 12px; }
   .ov-open { grid-template-columns: minmax(0, 1fr) auto; }
-  .ov-open .btn { grid-column: 1 / -1; justify-self: start; }
   .ov-stage { grid-column: 2; grid-row: 1; }
   .ov-progress, .ov-actions { grid-column: 1 / -1; }
   .ov-actions { justify-content: flex-start; }
