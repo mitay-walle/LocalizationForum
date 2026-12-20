@@ -35,7 +35,7 @@ const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: type
 const failText = (msg: string) => ({ ...text(msg), isError: true });
 
 function buildServer(call: Call, login: string, base: string) {
-  const server = new McpServer({ name: 'localization-forum', version: '1.5.0' }, { instructions: instructions() });
+  const server = new McpServer({ name: 'localization-forum', version: '1.6.0' }, { instructions: instructions() });
   const guard = async (method: string, path: string, body?: unknown) => {
     const r = await call(method, path, body);
     if (r.status >= 400) throw new Error(r.data?.error ? `${r.data.error}${r.data.issues ? ': ' + r.data.issues.map((i: any) => i.message).join('; ') : ''}` : `HTTP ${r.status}`);
@@ -264,16 +264,41 @@ function buildServer(call: Call, login: string, base: string) {
 
   tool(
     'upsert_glossary', 'Добавить или исправить термины',
-    'Управляющий игрой. term — термин основного оригинала, lang — код языка соответствия, translation — перевод, source_description — пояснение на основном языке, description — на языке перевода, note — служебная заметка. Пропущенные описания и заметки сохраняются, пустая строка их очищает. sprite_base64 — PNG в base64 до 512 × 512 и 256 КБ. null удаляет картинку, пропуск сохраняет.',
-    { game: z.string(), entries: z.array(z.object({ term: z.string().min(1), lang: z.string(), translation: z.string().min(1), description: z.string().max(2000).optional(), source_description: z.string().max(2000).optional(), sprite_base64: z.string().nullable().optional(), note: z.string().optional() })).min(1).max(1000) },
-    async ({ game, entries }) => guard('POST', `${g(game)}/glossary`, { entries }),
+    'Управляющий игрой. preview=true проверяет без записи. Необязательный rich_rules заменит все правила оформления вместе с терминами. term — термин основного оригинала, lang — код языка соответствия, translation — перевод, source_description — пояснение на основном языке, description — на языке перевода, note — служебная заметка. Пропущенные описания и заметки сохраняются, пустая строка их очищает. sprite_base64 — PNG в base64 до 512 × 512 и 256 КБ. null удаляет картинку, пропуск сохраняет.',
+    { game: z.string(), preview: z.boolean().default(false), rich_rules: z.array(z.record(z.unknown())).optional(), entries: z.array(z.object({ term: z.string().min(1), lang: z.string(), translation: z.string().min(1), description: z.string().max(2000).optional(), source_description: z.string().max(2000).optional(), sprite_base64: z.string().nullable().optional(), note: z.string().optional() })).min(1).max(1000) },
+    async ({ game, entries, preview, rich_rules }) => guard('POST', `${g(game)}/glossary`, { entries, preview, rich_rules }),
+  );
+
+  tool(
+    'get_rich_text', 'Оформление текста игры',
+    'Правила, имена и ссылки на спрайты и шрифты. Перед заменой правил прочитайте текущую конфигурацию.',
+    { game: z.string() },
+    async ({ game }) => {
+      const path = `${g(game)}/rich-text`;
+      const { rich_text } = await guard('GET', path);
+      const assets = rich_text?.assets ?? {};
+      return { rules: rich_text?.rules ?? [], assets,
+        urls: Object.fromEntries(Object.entries(assets).map(([name, id]) => [name, `${base}${path}/${id}`])) };
+    }, true,
+  );
+
+  tool(
+    'get_glossary_entry', 'Карточка термина',
+    'Точный термин оригинала. Возвращает переводы и описания на всех языках или только на lang, заметки и ссылки на спрайты.',
+    { game: z.string(), term: z.string().trim().min(1), lang: z.string().optional() },
+    async ({ game, term, lang }) => {
+      const path = `${g(game)}/glossary`;
+      const result = await guard('GET', path + '?' + new URLSearchParams({ term, lang: lang ?? '' }));
+      for (const entry of result.entries) if (entry.sprite_id) entry.sprite_url = `${base}${path}/sprites/${entry.sprite_id}`;
+      return result;
+    }, true,
   );
 
   tool(
     'set_rich_text', 'Настроить оформление текста игры',
     'Заменяет все правила предпросмотра. Правило {open,close,styleName?,font?,color?,size?,bold?,italic?}, {token,sprite} или {token,break:true}. prefix ограничивает правило началом ключа. Для styleName образец — styleName.sample.png. Файлы PNG, WOFF2, TTF, OTF по именам из правил. Файлы без правил удаляются.',
-    { game: z.string(), rules: z.array(z.record(z.unknown())), files: z.array(z.object({ name: z.string(), base64: z.string() })).optional() },
-    async ({ game, ...input }) => guard('POST', `${g(game)}/rich-text`, input),
+    { game: z.string(), preview: z.boolean().default(false), rules: z.array(z.record(z.unknown())), files: z.array(z.object({ name: z.string(), base64: z.string() })).optional() },
+    async ({ game, preview, ...input }) => guard('POST', `${g(game)}/rich-text${preview ? '?preview=1' : ''}`, input),
   );
 
   tool(
@@ -350,7 +375,7 @@ function buildServer(call: Call, login: string, base: string) {
   tool(
     'upload_translation_files',
     'Загрузить перевод',
-    `Загрузить готовый перевод файлами в родном формате игры (те же пути, что у оригиналов, например Scripts/Intro.gpc или Keyed/Alerts.xml). Строки сопоставляются с оригиналом по файлу и ключу; строки, совпадающие с оригиналом, пропускаются (keep_unchanged=true — не пропускать). Текст — content, байты — base64 (+ encoding, иначе определится сама). mode=approve — сразу утвердить с привязкой к варианту (новые помечаются «ИИ», только управляющим игрой; overwrite=true заменит уже утверждённое), mode=propose — добавить как варианты (помечаются «ИИ», действуют проверки, этапы и лимиты сайта). Не больше ${MCP_UPLOAD_MB} МБ за вызов.`,
+    `Загрузить готовый перевод файлами в родном формате игры (те же пути, что у оригиналов, например Scripts/Intro.gpc или Keyed/Alerts.xml). Строки сопоставляются с оригиналом по файлу и ключу; строки, совпадающие с оригиналом, пропускаются (keep_unchanged=true — не пропускать). Текст — content, байты — base64 (+ encoding, иначе определится сама). mode=approve — сразу утвердить с привязкой к варианту (новые помечаются «ИИ», только управляющим игрой; overwrite=true заменит уже утверждённое), mode=propose — добавить как варианты (помечаются «ИИ», действуют проверки, этапы и лимиты сайта). Для готовых переводов сообщества только управляющим доступны baseline (утверждённое без ИИ) и wip (варианты без ИИ и без приписывания авторства импортёру). Не больше ${MCP_UPLOAD_MB} МБ за вызов.`,
     {
       game: z.string(),
       lang: z.string().describe('язык перевода, например ru'),
@@ -358,7 +383,7 @@ function buildServer(call: Call, login: string, base: string) {
         .array(z.object({ path: z.string().min(1), content: z.string().optional(), base64: z.string().optional(), encoding: z.string().optional() }))
         .min(1)
         .max(500),
-      mode: z.enum(['approve', 'propose']).default('propose'),
+      mode: z.enum(['approve', 'propose', 'baseline', 'wip']).default('propose'),
       overwrite: z.boolean().default(false),
       keep_unchanged: z.boolean().default(false),
     },

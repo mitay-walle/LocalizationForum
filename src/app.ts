@@ -1089,7 +1089,8 @@ app.get('/games/:slug/glossary', async (c) => {
   const game = await gameBySlug(c.req.param('slug'));
   const lang = c.req.query('lang');
   const q = c.req.query('q')?.toLowerCase();
-  const entries = (await glossaryRows(game.id)).filter((r) => (!lang || r.lang === lang)
+  const term = c.req.query('term');
+  const entries = (await glossaryRows(game.id)).filter((r) => (!term || r.term === term) && (!lang || r.lang === lang)
     && (!q || [r.term, r.translation, r.description, r.source_description, r.note].some((v) => v.toLowerCase().includes(q))));
   const offset = Math.max(0, Number(c.req.query('offset')) || 0);
   const limit = Math.min(1000, Math.max(1, Number(c.req.query('limit')) || 1000));
@@ -1136,9 +1137,13 @@ app.post('/games/:slug/glossary/sprites', async (c) => {
 
 app.post('/games/:slug/glossary', async (c) => {
   const { game } = await requireManager(c);
-  const input = await body<{ entries: (Term & { sprite_base64?: string | null })[]; archive_base64?: string; preview?: boolean }>(c);
+  const input = await body<{ entries: (Term & { sprite_base64?: string | null })[]; rich_rules?: unknown[]; archive_base64?: string; preview?: boolean }>(c);
   let entries = input.entries;
   let rich: ReturnType<typeof prepareRich> | undefined;
+  if (input.rich_rules !== undefined) {
+    if (input.archive_base64 !== undefined) fail(400, 'Не совмещайте rich_rules и ZIP');
+    rich = prepareRich({ rules: input.rich_rules });
+  }
   if (input.archive_base64 !== undefined) {
     if (typeof input.archive_base64 !== 'string' || input.archive_base64.length > 4000000) return fail(400, 'ZIP до 3 МБ');
     const unpacked = await unpackGlossary(Buffer.from(input.archive_base64, 'base64'), game.source_lang,
@@ -1347,16 +1352,17 @@ app.post('/games/:slug/reparse', async (c) => {
  * Строки, совпадающие с оригиналом, пропускаются (keepUnchanged=true — не пропускать).
  */
 app.post('/games/:slug/translation', async (c) => {
-  const b = await body<{ lang: string; files: InFile[]; overwrite?: boolean; mode?: 'approve' | 'propose'; ai?: boolean; keepUnchanged?: boolean }>(c);
+  const b = await body<{ lang: string; files: InFile[]; overwrite?: boolean; mode?: 'approve' | 'propose' | 'baseline' | 'wip'; ai?: boolean; keepUnchanged?: boolean }>(c);
   if (!Array.isArray(b.files)) fail(400, 'files: массив {path, content} или {path, data (base64), encoding}');
-  if ((b.mode ?? 'approve') === 'approve') {
+  if ((b.mode ?? 'approve') === 'approve' || b.mode === 'baseline') {
     const { game, user } = await requireManager(c);
     checkLang(game, b.lang);
-    return c.json(await importTranslation(game, b.lang, b.files, !!b.overwrite, { keepUnchanged: !!b.keepUnchanged, aiAuthor: b.ai === true || c.req.header('x-client') === 'mcp' ? user.id : undefined }));
+    return c.json(await importTranslation(game, b.lang, b.files, !!b.overwrite, { keepUnchanged: !!b.keepUnchanged, aiAuthor: b.mode !== 'baseline' && (b.ai === true || c.req.header('x-client') === 'mcp') ? user.id : undefined }));
   }
-  if (b.mode !== 'propose') fail(400, 'mode: approve или propose');
-  const user = await requireUser(c);
-  const game = await gameBySlug(c.req.param('slug')!);
+  if (b.mode !== 'propose' && b.mode !== 'wip') fail(400, 'mode: approve, propose, baseline или wip');
+  const community = b.mode === 'wip';
+  const { user, game } = community ? await requireManager(c) :
+    { user: await requireUser(c), game: await gameBySlug(c.req.param('slug')!) };
   const lang = checkLang(game, b.lang);
   await requireNotBanned(user, game.id);
   await requireStage(user, game.id, lang, 'propose');
@@ -1373,7 +1379,7 @@ app.post('/games/:slug/translation', async (c) => {
   }
   const exempt = await isModerator(user, game.id, lang);
   const L = variantLimits();
-  const ai = c.req.header('x-client') === 'mcp';
+  const ai = !community && c.req.header('x-client') === 'mcp';
   const res = await db().begin(async (sql) => {
     await sql`select pg_advisory_xact_lock(${user.id})`;
     let list = ok;
@@ -1395,7 +1401,7 @@ app.post('/games/:slug/translation', async (c) => {
     }
     let proposed = 0;
     for (let i = 0; i < list.length; i += 1000) {
-      const batch = list.slice(i, i + 1000).map((r) => ({ string_id: r.string_id, lang, text: r.text, author_id: user.id, ai }));
+      const batch = list.slice(i, i + 1000).map((r) => ({ string_id: r.string_id, lang, text: r.text, author_id: community ? null : user.id, ai }));
       const ins = await sql`insert into variants ${sql(batch, 'string_id', 'lang', 'text', 'author_id', 'ai')} on conflict (string_id, lang, text) do nothing`;
       proposed += ins.count;
     }

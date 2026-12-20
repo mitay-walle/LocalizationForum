@@ -315,6 +315,8 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     const before = await download();
     const ru = { lang: 'ru', files: [file('ru.json', { a: 'Сад фей', b: 'Tiralin', c: 'Заклинание', x: 'Extra' })] };
     const entry = { term: 'Fairy', lang: 'ru', translation: 'Фея' };
+    expect((await invoke('upsert_glossary', { preview: true, entries: [entry] })).data.saved).toBe(0);
+    expect((await invoke('get_glossary_entry', entry)).data.entries).toHaveLength(0);
     for (const [tool, args] of [['upsert_glossary', { entries: [entry] }], ['upload_source_language', ru],
       ['remove_source_language', ru], ['delete_glossary_entry', entry]] as const)
       expect((await invoke(tool, args, apiToken)).isError).toBe(true);
@@ -325,6 +327,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect((await invoke('get_game')).data.game.source_languages).toEqual(['en', 'ru']);
     expect((await invoke('add_language', { lang: 'ru' })).isError).toBe(true);
     expect((await invoke('upsert_glossary', { entries: [entry, { ...entry, term: 'Air', translation: 'Воздух' }] })).data.saved).toBe(2);
+    expect((await invoke('get_glossary_entry', entry)).data.entries).toMatchObject([entry]);
     const image = PNG.sync.write(new PNG({ width: 2, height: 2 }));
     const described = { ...entry, description: 'Побеждает в поединках', source_description: 'Fights in duels', sprite_base64: image.toString('base64') };
     expect((await invoke('upsert_glossary', { entries: [described] })).data.saved).toBe(1);
@@ -378,6 +381,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect((await invoke('import_glossary_zip', { ...input, preview: false })).data.saved).toBe(1);
     expect((await invoke('list_glossary', { query: 'Spirit' })).data.entries[0]).toMatchObject({ ...entry, note: 'Creature', description: 'Дух' });
     const rich = (await invoke('get_game')).data.game.rich_text;
+    expect((await invoke('get_rich_text')).data.rules).toEqual(rich.rules);
     const liveRich = await json(await req('/api/games/parallel/rich-text'));
     expect(liveRich.body.rich_text).toEqual(rich);
     expect(liveRich.headers.get('cache-control')).toBe('no-store');
@@ -405,6 +409,15 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect((await invoke('upload_source_language', multi)).data).toMatchObject({ saved: 2, missing: 2 });
     expect((await read('Лес')).strings[0].file).toBe('more.json');
     expect((await invoke('remove_source_language', { lang: 'ru' })).data.deleted).toBe(4);
+    for (const mode of ['baseline', 'wip']) {
+      const args = { mode, lang: 'de', files: [file('more.json', { b: mode === 'baseline' ? 'Wald' : 'Holz' })] };
+      expect((await invoke('upload_translation_files', args, apiToken)).isError).toBe(true);
+      const result = await invoke('upload_translation_files', args);
+      expect(result.data).toMatchObject(mode === 'baseline' ? { imported: 1 } : { proposed: 1 });
+    }
+    const variants = (await read('Wood')).strings[0].variants;
+    expect(variants).toMatchObject([{ text: 'Holz' }]);
+    expect(variants[0].ai).toBeFalsy();
   });
 
   it('token via ?token= query and revocation', async () => {

@@ -190,7 +190,7 @@ export async function importSource(game: Game, files: InFile[]) {
         where id = ${game.id}`;
     }
     const existing = await tx<{ id: number; file: string; key: string; source_hash: string; removed: boolean }[]>`
-      select id, file, key, source_hash, removed from strings where game_id = ${game.id}`;
+      select id, file, key, source_hash, removed from strings where game_id = ${game.id} and file = any(${prep.files.map(f => f.path)})`;
     const byKey = new Map(existing.map((r) => [`${r.file}\u0000${r.key}`, r]));
 
     let added = 0, changed = 0, unchanged = 0;
@@ -342,7 +342,8 @@ export async function matchTranslation(game: Game, lang: string, files: InFile[]
   });
   const { parsed, errors } = await parsePrepared(prepared);
   const strings = await db()<{ id: number; file: string; key: string; source: string; source_hash: string }[]>`
-    select id, file, key, source, source_hash from strings where game_id = ${game.id} and not removed`;
+    select id, file, key, source, source_hash from strings where game_id = ${game.id} and not removed
+      ${opts.reference ? db()`` : db()`and file = any(${prepared.map(f => f.path)})`}`;
   const byKey = new Map(strings.map((s) => [`${s.file}\u0000${s.key}`, s]));
   const rows: MatchedTranslation[] = [];
   const unknownSample: string[] = [];
