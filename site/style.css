@@ -136,14 +136,13 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .game-card .tool-icon { background: var(--field); }
 .game-card .tool-icon:hover { background: var(--accent-soft); }
 .card-meta { margin: 14px 0 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: .86rem; }
-.lang-row { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(48px, 1fr) 3em; gap: 12px; align-items: center; color: var(--ink); padding: 9px 8px; border-top: 1px solid var(--sep); }
+.lang-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; align-items: baseline; color: var(--ink); padding: 8px; }
+.lang-row .bar { grid-column: 1 / -1; }
+.lang-row > span:first-child { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .lang-row:hover, .lang-row:focus-visible { background: var(--accent-soft); text-decoration: none; }
 .lang-row b { display: block; font-size: .9rem; font-weight: 500; overflow-wrap: anywhere; }
 .lang-row .stage { white-space: normal; }
-@media (max-width: 520px) {
-  .lang-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; }
-  .lang-row .bar { grid-column: 1 / -1; grid-row: 2; }
-}
+
 .bar { height: 6px; background: var(--field); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); }
 .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.87rem; }
@@ -399,7 +398,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .ov-name { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
 .ov-progress { display: grid; min-width: 0; gap: 5px; }
 .ov-numbers { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
-.ov-numbers .pct { color: var(--ink); font-weight: 600; }
+.lang-row .pct, .ov-numbers .pct { color: var(--ink); font-weight: 600; }
 .ov-count { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; font-size: 0.93rem; }
 .ov-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 .ov-confirm { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--bad-soft); color: var(--bad); padding: 8px 12px; }

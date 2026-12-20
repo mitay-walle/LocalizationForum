@@ -401,7 +401,8 @@ async function renderHome() {
         const p = pct(g.approved[l] || 0, g.total);
         return `<a class="lang-row" href="${href(g.slug, l)}" title="${esc(langName(l))}">
           <span><b>${esc(displayLanguage(l))}</b>${stages.size > 1 ? stageChip(g.status?.[l]) : ''}</span>
-          <span class="bar"><i style="width:${p}%"></i></span><span class="pct">${p}%</span>
+          <span class="pct">${p}%</span>
+          <span class="bar"><i style="width:${p}%"></i></span>
         </a>`;
       }).join('')}</div>
     </section>`;
