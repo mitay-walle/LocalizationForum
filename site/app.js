@@ -1,3 +1,5 @@
+import { richParts, zzRules, installFonts } from './rich.js';
+import { packGlossary, unpackGlossary } from './glossary-package.js';
 import { makeZip, spriteFiles, matchSprites } from './zip.js';
 // LocalizationForum — клиент. Без сборки: обычный ES-модуль.
 import { LOCALES, detectLocale, getLocale, setLocale, t } from './i18n.js';
@@ -395,6 +397,99 @@ function termSprite(slug, entry) {
   return `<a class="sprite-link" href="${esc(src)}" target="_blank" rel="noopener"><img class="term-sprite" src="${esc(src)}" loading="lazy" alt="${esc(entry.term)}"></a>`;
 }
 
+function assetPath(slug) {
+  return API + '/games/' + encodeURIComponent(slug) + '/rich-text/';
+}
+
+function renderRich(value, key, config, slug, raw = true) {
+  if (!config?.rules?.length) return esc(value);
+  const parts = richParts(value, key, config.rules);
+  if (!parts.some(p => p.rule)) return esc(value);
+  const html = parts.map(({ text, rule, end }) => {
+    if (end) return '</span>';
+    if (!rule) return esc(text);
+    if (rule.break) return '<br>';
+    if (rule.sprite) {
+      const id = config.assets?.[rule.sprite];
+      return id ? '<img class="rich-icon" src="' + esc(assetPath(slug) + id) + '" alt="' + esc(rule.token) + '" title="' + esc(rule.token) + '">' : esc(rule.token);
+    }
+    const styles = [];
+    if (rule.color && /^#[a-f0-9]{6}$/i.test(rule.color)) styles.push('color:' + rule.color);
+    if (rule.outline && /^#[a-f0-9]{6}$/i.test(rule.outline)) {
+      styles.push('text-shadow:' + ['-1px 0','1px 0','0 1px','0 -1px','0 2px 2px'].map(offset => offset + ' ' + rule.outline).join(','));
+    }
+    if (Number.isFinite(rule.spacing)) styles.push('letter-spacing:' + Math.min(.3, Math.max(-.05,rule.spacing)) + 'em');
+    if (rule.bold) styles.push('font-weight:bold');
+    if (rule.italic) styles.push('font-style:italic');
+    if (rule.size && Number.isFinite(rule.size)) styles.push('font-size:' + Math.min(3, Math.max(.5,rule.size)) + 'rem');
+    if (config.assets?.[rule.font]) styles.push('font-family:game-' + config.assets[rule.font]);
+    else if (['serif','sans-serif','monospace','system-ui'].includes(rule.font)) styles.push('font-family:' + rule.font);
+    return '<span style="' + esc(styles.join(';')) + '">';
+  }).join('');
+  return html + (raw ? '<details class="rich-raw"><summary>' + t('gl.raw') + '</summary>' + esc(value) + '</details>' : '');
+}
+
+function richEditor(panel, game, slug, splitBatches) {
+  const editor = panel.querySelector('textarea');
+  const files = panel.querySelector('input[type=file]');
+  const sample = panel.querySelector('[data-sample]');
+  const key = panel.querySelector('[data-key]');
+  const out = panel.querySelector('output');
+  const status = panel.querySelector('[aria-live]');
+  const save = panel.querySelector('[data-rich-save]');
+  const url = '/games/' + encodeURIComponent(slug) + '/rich-text';
+  function refresh() {
+    editor.value = JSON.stringify(game.rich_text?.rules ?? [], null, 2);
+    files.value = '';
+    installFonts(game.rich_text, assetPath(slug));
+    panel.querySelector('small').textContent = Object.keys(game.rich_text?.assets || {}).join(', ');
+    preview();
+  }
+  function preview() {
+    try {
+      const rules = JSON.parse(editor.value);
+      if (!Array.isArray(rules) || rules.length > 512 || rules.some(r =>
+        typeof (r.open || r.token) !== 'string' || !(r.open || r.token) || (r.open && (typeof r.close !== 'string' || !r.close)))) throw Error();
+      out.innerHTML = renderRich(sample.value, key.value, { ...game.rich_text, rules }, slug, false);
+    } catch { out.textContent = t('gl.invalidRules'); }
+  }
+  editor.oninput = sample.oninput = key.oninput = preview;
+  panel.querySelector('[data-preset]').onclick = () => {
+    editor.value = JSON.stringify(zzRules, null, 2);
+    key.value = 'dialogue.example';
+    sample.value = '{4*Amy}~~{6001}';
+    preview();
+  };
+  async function apply(rich, check = false) {
+    if (new Set(rich.files.map(f => f.name)).size !== rich.files.length) throw Error(t('gl.packageError'));
+    const batches = splitBatches(rich.files.map(f => ({ name: f.name, base64: toBase64(f.data) })));
+    let result;
+    for (const files of batches) {
+      result = await api(url + (check ? '?preview=1' : ''), { method: 'POST', body: { rules: rich.rules, files } });
+    }
+    if (check) return;
+    game.rich_text = result;
+    refresh();
+    status.textContent = result.missing.length ? t('gl.missing', { names: result.missing.join(', ') }) : t('gl.applied');
+    return status.textContent;
+  }
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      const selected = Array.from(files.files);
+      if (selected.reduce((sum,f) => sum + f.size, 0) > 64 * 1024 * 1024) throw Error(t('gl.packageError'));
+      const rich = { rules: JSON.parse(editor.value), files: await Promise.all(selected.map(async f =>
+        ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }))) };
+      await apply(rich, true);
+      await apply(rich);
+    } catch (err) { status.textContent = err.message; }
+    finally { save.disabled = false; }
+  };
+  refresh();
+  return apply;
+}
+
+
 async function renderGlossary(slug) {
   const base = `/games/${encodeURIComponent(slug)}`;
   const { game, canManage, ban } = await api(base);
@@ -408,6 +503,7 @@ async function renderGlossary(slug) {
     <div class="toolbar">
       <input type="search" class="search" placeholder="${esc(t('gl.search'))}">
       <span class="muted" data-count></span>
+      <button class="btn" data-export-package disabled>${t('gl.exportPackage')}</button>
       ${editable ? `<button class="btn primary" data-new>${t('gl.add')}</button>` : ''}
     </div>
     ${editable ? `<form class="form" hidden>
@@ -422,6 +518,30 @@ async function renderGlossary(slug) {
       <div class="actions"><button class="btn primary">${t('common.save')}</button>
       <button type="button" class="btn" data-cancel>${t('common.cancel')}</button></div>
     </form>
+    <details data-package>
+      <summary>${t('gl.package')}</summary>
+      <p class="muted">${t('gl.packageHelp', { source: esc(game.source_lang) })}</p>
+      <input type="file" accept=".zip,application/zip">
+      <p aria-live="polite"></p>
+      <label class="check" hidden><input type="checkbox" data-only-rich> ${t('gl.onlyRich')}</label>
+      <button class="btn primary" disabled>${t('set.upload')}</button>
+    </details>
+    <details data-rich>
+      <summary>${t('gl.rich')}</summary>
+      <div class="form">
+        <p class="muted">${t('gl.richHelp')}</p>
+        <button type="button" class="btn" data-preset>${t('gl.preset')}</button>
+        <label>JSON<textarea rows="9" spellcheck="false" class="mono"></textarea></label>
+        <label>PNG · WOFF2 · TTF · OTF<input type="file" multiple accept=".png,.woff2,.ttf,.otf"></label>
+        <small></small>
+        <label>${t('gl.key')}<input data-key value="dialogue.example"></label>
+        <label>${t('gl.sample')}<input data-sample value="{4*Amy}~~{6001}"></label>
+        <output></output>
+        <button type="button" class="btn primary" data-rich-save>${t('common.save')}</button>
+        <p aria-live="polite"></p>
+      </div>
+    </details>
+    <details><summary>${t('gl.other')}</summary>
     <details><summary>${t('gl.import')}</summary>
       <p class="muted">${t('gl.format')}</p>
       <input type="file" accept=".json">
@@ -437,7 +557,7 @@ async function renderGlossary(slug) {
       </div>
       <div data-preview aria-live="polite"></div>
       <button class="btn primary" disabled>${t('set.upload')}</button>
-    </details>` : ''}
+    </details></details>` : ''}
     <div data-rows></div>
   </section>`;
   const box = view.querySelector('.glossary');
@@ -477,6 +597,7 @@ async function renderGlossary(slug) {
       all.push(...page.entries);
     } while (all.length < page.total && page.entries.length);
     entries = all;
+    box.querySelector('[data-export-package]').disabled = !entries.length;
     draw();
   }
   const form = box.querySelector('form');
@@ -495,7 +616,7 @@ async function renderGlossary(slug) {
     let size = 0;
     for (const item of items) {
       const bytes = new Blob([JSON.stringify(item)]).size + 1;
-      if (size + bytes > 3000000 && size) {
+      if (batches.at(-1).length >= 1000 || (size + bytes > 3000000 && size)) {
         batches.push([]);
         size = 0;
       }
@@ -529,7 +650,60 @@ async function renderGlossary(slug) {
         await save([entry]);
       } catch (err) { toast(err.message); }
     };
-    const file = box.querySelector('details input[type=file]');
+    const applyRich = richEditor(box.querySelector('[data-rich]'), game, slug, splitBatches);
+    const panel = box.querySelector('[data-package]');
+    const picker = panel.querySelector('input'), status = panel.querySelector('[aria-live]'), send = panel.querySelector('button');
+    const only = panel.querySelector('[data-only-rich]');
+    let pending = [], rich;
+    picker.onchange = async () => {
+      pending = [];
+      only.checked = false;
+      only.parentElement.hidden = true;
+      send.disabled = true;
+      status.textContent = '';
+      const file = picker.files[0];
+      if (!file) return;
+      picker.disabled = true;
+      try {
+        if (file.size > 64 * 1024 * 1024) throw Error('size');
+        ({ entries: pending, rich } = await unpackGlossary(new Uint8Array(await file.arrayBuffer()), game.source_lang));
+        if (rich) await applyRich(rich, true);
+        only.parentElement.hidden = !rich;
+        const keys = new Set(entries.map(e => e.lang + '/' + e.term));
+        status.textContent = t('gl.packagePreview', {
+          langs: [game.source_lang, ...new Set(pending.map(e => e.lang))].join(', '),
+          n: pending.length, updates: pending.filter(e => keys.has(e.lang + '/' + e.term)).length,
+          images: pending.filter(e => e.png).length,
+        }) + (rich ? ' ' + t('gl.rulesPreview', { rules: rich.rules.length, files: rich.files.length }) : '');
+        send.disabled = false;
+      } catch {
+        picker.value = '';
+        status.textContent = t('gl.packageError');
+      } finally { picker.disabled = false; }
+    };
+    send.onclick = async () => {
+      only.disabled = send.disabled = picker.disabled = true;
+      let saved = 0;
+      try {
+        const items = only.checked ? [] : pending.map(({ png, ...entry }) => png ? { ...entry, sprite_base64: toBase64(png) } : entry);
+        for (const batch of only.checked ? [] : splitBatches(items)) {
+          saved += (await api(url, { method: 'POST', body: { entries: batch } })).saved;
+          status.textContent = t('gl.saved', { saved });
+        }
+        if (rich) status.textContent = (only.checked ? '' : status.textContent + ' ') + await applyRich(rich);
+        only.parentElement.hidden = true;
+        pending = [];
+        rich = undefined;
+        picker.value = '';
+      } catch (err) {
+        status.textContent = t('gl.saved', { saved }) + '. ' + err.message;
+        send.disabled = false;
+      } finally {
+        only.disabled = picker.disabled = false;
+        try { await load(); } catch (err) { toast(err.message); }
+      }
+    };
+    const file = box.querySelector('input[accept=".json"]');
     const upload = box.querySelector('[data-upload]');
     file.onchange = () => { upload.disabled = !file.files.length; };
     upload.onclick = async () => {
@@ -542,6 +716,21 @@ async function renderGlossary(slug) {
     };
   }
   await load();
+  const download = box.querySelector('[data-export-package]');
+  download.onclick = async () => {
+    download.disabled = true;
+    try {
+      const zip = await packGlossary(entries, game.source_lang, async (id, rich) => {
+        const res = await fetch((rich ? assetPath(slug) : API + url + '/sprites/') + encodeURIComponent(id));
+        if (!res.ok) throw Error(id);
+        return new Uint8Array(await res.arrayBuffer());
+      }, game.rich_text);
+      const href = URL.createObjectURL(zip);
+      Object.assign(document.createElement('a'), { href, download: slug + '-glossary.zip' }).click();
+      setTimeout(() => URL.revokeObjectURL(href), 10000);
+    } catch { toast(t('gl.packageError')); }
+    finally { download.disabled = false; }
+  };
   if (editable) setupSpriteImport(box.querySelector('[data-zip]'), url, () => entries, load, splitBatches);
 }
 
@@ -631,6 +820,7 @@ async function renderGame(slug, lang, q) {
   const can = { propose: stage === 'open' || (stage === 'review' && canMod), vote: stage === 'open' || (stage === 'review' && canMod), approve: stage !== 'done' && canMod };
   // Забаненный (в игре или на всём форуме) только читает — сервер проверяет то же самое
   if (ban || snapshot.on) can.propose = can.vote = can.approve = false; // бан или копия только для чтения
+  installFonts(game.rich_text, assetPath(slug));
   state = { slug, lang, game, data, params, files: files.files, stage, can, ban, canManage };
   const st = stats.find((s) => s.lang === lang) || { approved: 0, stale: 0, voting: 0, total: 0 };
   state.st = st;
@@ -757,6 +947,8 @@ function variantLimitHint(s) {
 const aiBadge = () => ` <span class="ai" title="${esc(t('str.aiTitle'))}">${t('str.ai')}</span>`;
 
 function renderString(s) {
+  const format = value => renderRich(value, s.key, state.game.rich_text, state.slug);
+  const tags = (state.game.rich_text?.rules || []).filter(r => s.key.startsWith(r.prefix || ''));
   const mod = state.data.canModerate && state.can.approve;
   const { propose: canPropose, vote: canVote } = state.can;
   const limitHint = canPropose ? variantLimitHint(s) : '';
@@ -769,7 +961,7 @@ function renderString(s) {
   // Утверждённый вариант уже показан блоком «утверждено» — в списке его не дублируем
   const chosenVariant = s.stale ? null : s.variants.find((v) => v.id === s.approved_variant);
   const approved = s.approved_text != null
-    ? `<div class="approved ${s.stale ? 'stale' : ''}">${s.stale ? `<span class="badge">${t('str.sourceChanged')}</span>` : ''}<div class="atext">${esc(s.approved_text)}</div><span class="meta">${t('str.approved')}${s.approved_by ? ` · ${esc(s.approved_by)}` : ''}${chosenVariant ? ` · ${t('str.author', { name: esc(chosenVariant.author || t('str.anon')) })}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}` : ''}</span>${mod ? `<button class="btn small unapprove" data-act="unapprove" data-id="${s.id}">${t('str.unapprove')}</button>` : ''}</div>`
+    ? `<div class="approved ${s.stale ? 'stale' : ''}">${s.stale ? `<span class="badge">${t('str.sourceChanged')}</span>` : ''}<div class="atext">${format(s.approved_text)}</div><span class="meta">${t('str.approved')}${s.approved_by ? ` · ${esc(s.approved_by)}` : ''}${chosenVariant ? ` · ${t('str.author', { name: esc(chosenVariant.author || t('str.anon')) })}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}` : ''}</span>${mod ? `<button class="btn small unapprove" data-act="unapprove" data-id="${s.id}">${t('str.unapprove')}</button>` : ''}</div>`
     : '';
   const variants = s.variants
     .filter((v) => v !== chosenVariant)
@@ -777,7 +969,7 @@ function renderString(s) {
       const canDelete = me && state.stage !== 'done' && ((v.author === me.login && canPropose) || mod);
       return `<li class="variant">
         <button class="vote ${v.mine ? 'mine' : ''}" data-act="vote" data-id="${v.id}" data-mine="${v.mine ? 1 : 0}" title="${esc(voteTitle(v))}" ${canVote ? '' : 'disabled'}>▲<span>${v.votes}</span></button>
-        <div><div class="vtext">${esc(v.text)}</div><div class="vmeta">${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${v.was_approved_rev ? ` <span class="prev-rev">${t('rev.wasApproved', { n: v.was_approved_rev })}</span>` : ''}${banLink(v.author)}</div></div>
+        <div><div class="vtext">${format(v.text)}</div><div class="vmeta">${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${v.was_approved_rev ? ` <span class="prev-rev">${t('rev.wasApproved', { n: v.was_approved_rev })}</span>` : ''}${banLink(v.author)}</div></div>
         <div class="vactions">
           ${mod ? `<button class="btn small" data-act="approve" data-id="${s.id}" data-variant="${v.id}">${t('str.approve')}</button>` : ''}
           ${canDelete ? `<button class="link" data-act="delete" data-id="${v.id}" title="${esc(t('str.deleteTitle'))}">${t('str.delete')}</button>` : ''}
@@ -789,7 +981,7 @@ function renderString(s) {
     <div class="str-src">
       <div class="str-head"><span class="mono" title="${esc(s.file)}">${esc(s.key)}</span>${s.context ? `<span class="context">${esc(s.context)}</span>` : ''}</div>
       ${Object.entries(s.sources || { [state.game.source_lang]: s.source }).map(([code, value]) =>
-        `<div class="source" lang="${esc(code)}">${state.game.source_languages?.length > 1 ? `<b class="source-lang">${esc(code)}</b> ` : ''}${esc(value)}</div>`).join('')}
+        `<div class="source" lang="${esc(code)}">${state.game.source_languages?.length > 1 ? `<b class="source-lang">${esc(code)}</b> ` : ''}${format(value)}</div>`).join('')}
       ${s.glossary?.length ? `<div class="terms">${s.glossary.map((e) => `<details>
         <summary>${termSprite(state.slug, e)}<b>${esc(e.term)}</b> → ${esc(e.translation)} <small>${esc(e.lang)}</small></summary>
         ${e.description ? `<p lang="${esc(e.lang)}">${esc(e.description)}</p>` : ''}
@@ -802,6 +994,8 @@ function renderString(s) {
     ${variants ? `<ul class="variants">${variants}</ul>` : ''}
     ${limitHint && !mod ? `<p class="muted limit-hint">${limitHint}</p>` : canPropose || mod ? `<div class="propose">
       <textarea rows="1" placeholder="${esc(me ? t('str.placeholder') : t('str.loginToPropose'))}" data-act="draft" data-id="${s.id}" ${me ? '' : 'disabled'}></textarea>
+      ${tags.length ? `<div class="rich-draft"></div><select data-tags aria-label="${t('gl.insert')}">
+        <option value="">${t('gl.insert')}</option>${tags.map((r,i) => `<option value="${i}">${esc(r.token || r.open + '…' + r.close)} · ${esc(r.sprite || r.font || '')}</option>`).join('')}</select>` : ''}
       <div class="propose-row" hidden>
         ${canPropose ? `<button class="btn primary small" data-act="propose" data-id="${s.id}">${t('str.propose')}</button>` : ''}
         ${mod ? `<button class="btn small" data-act="approve-text" data-id="${s.id}">${t('str.approveText')}</button>` : ''}
@@ -941,11 +1135,30 @@ async function refreshCard(card) {
   card.outerHTML = renderString(fresh);
 }
 
+document.addEventListener('change', e => {
+  const menu = e.target.closest('[data-tags]');
+  if (!menu || !menu.value) return;
+  const ta = menu.closest('.propose').querySelector('textarea');
+  const row = state.data.strings.find(s => s.id == ta.dataset.id);
+  const rule = state.game.rich_text.rules.filter(r => row.key.startsWith(r.prefix || ''))[Number(menu.value)];
+  const start = ta.selectionStart, end = ta.selectionEnd;
+  ta.setRangeText(rule.token || rule.open + ta.value.slice(start, end) + rule.close, start, end, 'end');
+  if (rule.open && start === end) ta.setSelectionRange(start + rule.open.length, start + rule.open.length);
+  menu.value = '';
+  ta.focus();
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
 let checkTimer;
 document.addEventListener('input', (e) => {
   const ta = e.target.closest('textarea[data-act="draft"]');
   if (!ta) return;
   const card = ta.closest('[data-string]');
+  const draft = card.querySelector('.rich-draft');
+  if (draft) {
+    const row = state.data.strings.find(s => s.id == ta.dataset.id);
+    draft.innerHTML = renderRich(ta.value, row.key, state.game.rich_text, state.slug, false);
+  }
   ta.style.height = 'auto';
   ta.style.height = ta.scrollHeight + 2 + 'px';
   card.querySelector('.propose-row').hidden = !ta.value.trim();

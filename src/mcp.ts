@@ -35,7 +35,7 @@ const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: type
 const failText = (msg: string) => ({ ...text(msg), isError: true });
 
 function buildServer(call: Call, login: string, base: string) {
-  const server = new McpServer({ name: 'localization-forum', version: '1.4.0' }, { instructions: instructions() });
+  const server = new McpServer({ name: 'localization-forum', version: '1.5.0' }, { instructions: instructions() });
   const guard = async (method: string, path: string, body?: unknown) => {
     const r = await call(method, path, body);
     if (r.status >= 400) throw new Error(r.data?.error ? `${r.data.error}${r.data.issues ? ': ' + r.data.issues.map((i: any) => i.message).join('; ') : ''}` : `HTTP ${r.status}`);
@@ -267,6 +267,20 @@ function buildServer(call: Call, login: string, base: string) {
     'Управляющий игрой. term — термин основного оригинала, lang — код языка соответствия, translation — перевод, source_description — пояснение на основном языке, description — на языке перевода, note — служебная заметка. Пропущенные описания и заметки сохраняются, пустая строка их очищает. sprite_base64 — PNG в base64 до 512 × 512 и 256 КБ. null удаляет картинку, пропуск сохраняет.',
     { game: z.string(), entries: z.array(z.object({ term: z.string().min(1), lang: z.string(), translation: z.string().min(1), description: z.string().max(2000).optional(), source_description: z.string().max(2000).optional(), sprite_base64: z.string().nullable().optional(), note: z.string().optional() })).min(1).max(1000) },
     async ({ game, entries }) => guard('POST', `${g(game)}/glossary`, { entries }),
+  );
+
+  tool(
+    'set_rich_text', 'Настроить оформление текста игры',
+    'Заменяет все правила предпросмотра. Правило {open,close,font?,color?,size?,bold?,italic?}, {token,sprite} или {token,break:true}. prefix ограничивает правило началом ключа. Файлы PNG, WOFF2, TTF, OTF по именам из правил. Файлы без правил удаляются.',
+    { game: z.string(), rules: z.array(z.record(z.unknown())), files: z.array(z.object({ name: z.string(), base64: z.string() })).optional() },
+    async ({ game, ...input }) => guard('POST', `${g(game)}/rich-text`, input),
+  );
+
+  tool(
+    'import_glossary_zip', 'Импорт полного глоссария',
+    'ZIP до 3 МБ в base64, распакованный до 6 МБ, до 1000 пар. В корне по JSON на язык, ключ — общий идентификатор, значение — {text,description,note}. sprites.json связывает идентификаторы с путями sprites/*.png. rich-text.json содержит {rules}, файлы в fonts/ и icons/. preview=false сохраняет совпадения и новые записи.',
+    { game: z.string(), archive_base64: z.string().max(4000000), preview: z.boolean().default(true) },
+    async ({ game, ...input }) => guard('POST', `${g(game)}/glossary`, input),
   );
 
   tool(

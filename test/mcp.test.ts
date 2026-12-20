@@ -348,6 +348,31 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     });
     expect((await direct(terms.entries[0].sprite_id)).status).toBe(409);
     expect((await direct(updated.sprite_id)).status).toBe(200);
+    const rules = [{ token: '{6001}', sprite: 'logo.png' }, { open: '{4*', close: '}', font: 'serif' }];
+    const pack = makeZip([
+      { path: 'en.json', content: JSON.stringify({ a: { text: 'Fairy', description: 'Spirit' } }) },
+      { path: 'ru.json', content: JSON.stringify({ a: { text: 'Фея', description: 'Дух' } }) },
+      { path: 'sprites.json', content: JSON.stringify({ a: 'sprites/a.png' }) },
+      { path: 'sprites/a.png', bytes: image },
+      { path: 'rich-text.json', content: JSON.stringify({ rules }) },
+      { path: 'icons/logo.png', bytes: image },
+    ]);
+    const input = { archive_base64: Buffer.from(await pack.arrayBuffer()).toString('base64') };
+    expect((await invoke('import_glossary_zip', input)).data).toMatchObject({ saved: 0, pairs: 1, richRules: 2, sprites: 1 });
+    expect((await invoke('import_glossary_zip', { ...input, preview: false }, apiToken)).isError).toBe(true);
+    expect((await invoke('import_glossary_zip', { ...input, preview: false })).data.saved).toBe(1);
+    expect((await invoke('list_glossary', { query: 'Spirit' })).data.entries[0]).toMatchObject({ ...entry, note: 'Creature', description: 'Дух' });
+    const rich = (await invoke('get_game')).data.game.rich_text;
+    expect(rich.rules).toEqual(rules);
+    const icon = '/api/games/parallel/rich-text/' + rich.assets['logo.png'];
+    expect((await req(icon)).status).toBe(200);
+    expect((await req(icon.replace('/parallel/', '/g/'))).status).toBe(404);
+    expect((await invoke('set_rich_text', { rules: [{ open: '', close: '>' }] })).isError).toBe(true);
+    expect((await invoke('set_rich_text', { rules }, apiToken)).isError).toBe(true);
+    expect((await invoke('set_rich_text', { rules })).data.assets).toEqual(rich.assets);
+    expect((await invoke('set_rich_text', { rules: [] })).data.assets).toEqual({});
+    expect((await req(icon)).status).toBe(404);
+    expect(await download()).toBe(before);
     expect((await invoke('upsert_glossary', { entries: [{ ...entry, sprite_base64: null }] })).data.saved).toBe(1);
     expect((await req(path)).status).toBe(404);
     expect((await invoke('delete_glossary_entry', entry)).data.deleted).toBe(1);

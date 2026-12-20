@@ -465,3 +465,9 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .terms .term-sprite { width: 32px; height: 32px; vertical-align: middle; float: none; margin: 0 6px 0 0; }
 
 .glossary [data-preview] ul { max-height: 16rem; overflow: auto; overflow-wrap: anywhere; padding-left: 1.5rem; }
+
+.rich-icon { vertical-align: middle; height: 1.5em; max-width: 6em; object-fit: contain; }
+.rich-raw { font: .8rem monospace; color: var(--muted); margin-top: .3rem; }
+.rich-raw summary { cursor: pointer; }
+.rich-draft:not(:empty), [data-rich] output { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-left: 2px solid var(--accent); }
+.propose [data-tags] { max-width: 100%; margin-top: 5px; font-size: .85rem; }

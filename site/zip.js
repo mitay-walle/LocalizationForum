@@ -69,7 +69,12 @@ async function inflate(bytes, size) {
   return out;
 }
 
-export async function spriteFiles(bytes, decompress = inflate, maxBytes = 64 * 1024 * 1024) {
+export function spriteFiles(bytes, decompress = inflate, maxBytes = 64 * 1024 * 1024) {
+  return readArchive(bytes, decompress, maxBytes, false);
+}
+
+export async function readArchive(bytes, decompress = inflate, maxBytes = 64 * 1024 * 1024, includeJson = true) {
+  if (bytes.length > maxBytes) throw Error('size');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   const u16 = i => view.getUint16(i, true);
   const u32 = i => view.getUint32(i, true);
@@ -90,17 +95,26 @@ export async function spriteFiles(bytes, decompress = inflate, maxBytes = 64 * 1
     if (pos > end) throw Error('length');
     const path = decoder.decode(bytes.subarray(c + 46, c + 46 + u16(c + 28))).replaceAll('\\', '/');
     const name = path.split('/').pop();
-    if (!/\.png$/i.test(name) || name.startsWith('._') || path.startsWith('__MACOSX/')) continue;
+    if (name.startsWith('._') || path.startsWith('__MACOSX/')) continue;
+    const json = includeJson && /\.json$/i.test(name);
+    const font = includeJson && /\.(woff2|ttf|otf)$/.test(name);
+    if (!json && !font && !/\.png$/i.test(name)) continue;
     const size = u32(c + 24), packed = u32(c + 20), local = u32(c + 42), method = u16(c + 10);
     total += size;
-    if (files.length >= 1000 || total > maxBytes || packed > 270000 || size < 33 || size > 262144 ||
+    const limit = json ? 16 * 1024 * 1024 : font ? 2097152 : 262144;
+    if (files.length >= (includeJson ? 3000 : 1000) || total > maxBytes || packed > limit + 8192 || size < (json ? 2 : font ? 12 : 33) || size > limit ||
         u16(c + 8) & 1 || ![0, 8].includes(method) || u32(local) !== 0x04034b50) throw Error('limits');
     const start = local + 30 + u16(local + 26) + u16(local + 28);
     if (start + packed > u32(end + 16)) throw Error('offset');
     const raw = bytes.subarray(start, start + packed);
     const data = method === 8 ? await decompress(raw, size) : raw;
+    if (data.length !== size || crc32(data) !== u32(c + 16)) throw Error('crc');
+    if (json || font) {
+      files.push({ path, name: name.slice(0, -5), data });
+      continue;
+    }
     const png = new DataView(data.buffer, data.byteOffset, data.length);
-    if (data.length !== size || crc32(data) !== u32(c + 16) || png.getUint32(0) !== 0x89504e47 ||
+    if (png.getUint32(0) !== 0x89504e47 ||
         png.getUint32(4) !== 0x0d0a1a0a || !png.getUint32(16) || !png.getUint32(20) ||
         png.getUint32(16) > 512 || png.getUint32(20) > 512) throw Error('png');
     files.push({ path, name: name.slice(0, -4), data });

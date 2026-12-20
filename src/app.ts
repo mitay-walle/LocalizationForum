@@ -1,3 +1,5 @@
+import { richRules } from './rich.js';
+import { unpackGlossary } from '../site/glossary-package.js';
 import { inflateRawSync } from 'node:zlib';
 import { spriteFiles, matchSprites } from '../site/zip.js';
 import { randomUUID } from 'node:crypto';
@@ -72,7 +74,7 @@ async function requireUser(c: Context): Promise<User> {
 
 async function gameBySlug(slug: string): Promise<Game> {
   const [g] = await db()<Game[]>`
-    select id, slug, title, repo, format, format_map, source_lang, languages, rules, description, links, cover_url, encodings, source_encoding from games where slug = ${slug}`;
+    select id, slug, title, repo, format, format_map, source_lang, languages, rules, rich_text, description, links, cover_url, encodings, source_encoding from games where slug = ${slug}`;
   if (!g) fail(404, 'Игра не найдена');
   return g!;
 }
@@ -966,6 +968,73 @@ function readSprite(value: string | null | undefined) {
   }
 }
 
+app.get('/games/:slug/rich-text/:id', async c => {
+  const id = c.req.param('id');
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return fail(404, 'Нет файла');
+  const [asset] = await db()`select a.mime, a.content from rich_assets a join games g on g.id = a.game_id
+    where a.id = ${id} and g.slug = ${c.req.param('slug')}`;
+  if (!asset) return fail(404, 'Нет файла');
+  return new Response(new Uint8Array(asset.content), { headers: {
+    'Content-Type': asset.mime, 'Cache-Control': 'public, max-age=86400, immutable', 'X-Content-Type-Options': 'nosniff',
+  } });
+});
+
+app.post('/games/:slug/rich-text', async c => {
+  const { game } = await requireManager(c);
+  const input = await body<{ rules: unknown; files?: { name: string; base64: string }[] }>(c);
+  const rich = prepareRich(input);
+  if (c.req.query('preview') === '1') return c.json({ ok: true });
+  return c.json(await db().begin(async sql => saveRich(sql, game.id, rich)));
+});
+
+function prepareRich(input: { rules: unknown; files?: { name: string; base64: string }[] }) {
+  const parsed = richRules.safeParse(input.rules);
+  if (!parsed.success) return fail(400, 'Rich text — ' + parsed.error.issues[0].path.join('.') + ' ' + parsed.error.issues[0].message);
+  const rules = parsed.data;
+  const names = new Set<string>();
+  for (const r of rules) {
+    if ('sprite' in r) names.add(r.sprite);
+    if ('font' in r && r.font?.includes('.')) names.add(r.font);
+  }
+  const files = input.files ?? [];
+  if (!Array.isArray(files) || files.length > 512) return fail(400, 'Проверьте файлы');
+  const uploads = new Map<string, { mime: string; content: Buffer }>();
+  for (const f of files) {
+    if (!names.has(f?.name) || uploads.has(f.name) || typeof f.base64 !== 'string' || f.base64.length > 2800000)
+      return fail(400, 'Файл не указан в правилах, повторяется или больше 2 МиБ');
+    if (f.name.endsWith('.png')) {
+      uploads.set(f.name, { mime: 'image/png', content: readSprite(f.base64).sprite! });
+    } else {
+      const ext = f.name.split('.').pop()!;
+      const content = Buffer.from(f.base64, 'base64');
+      const signature = { woff2: 0x774f4632, otf: 0x4f54544f, ttf: 0x00010000 }[ext];
+      if (content.length < 12 || content.length > 2097152 || content.readUInt32BE() !== signature)
+        return fail(400, 'Проверьте шрифт ' + f.name);
+      uploads.set(f.name, { mime: 'font/' + ext, content });
+    }
+  }
+  return { rules, names, uploads };
+}
+
+async function saveRich(sql: import('postgres').TransactionSql, gameId: number, { rules, names, uploads }: ReturnType<typeof prepareRich>) {
+  const assets: Record<string, string> = {};
+  const [row] = await sql`select rich_text from games where id = ${gameId} for update`;
+  for (const name of names) {
+    const upload = uploads.get(name);
+    if (upload) {
+      const id = randomUUID();
+      await sql`insert into rich_assets(game_id, id, mime, content) values
+        (${gameId}, ${id}, ${upload.mime}, ${upload.content})`;
+      assets[name] = id;
+    } else if (row.rich_text?.assets?.[name]) {
+      assets[name] = row.rich_text.assets[name];
+    }
+  }
+  await sql`update games set rich_text = ${sql.json({ rules, assets } as never)} where id = ${gameId}`;
+  await sql`delete from rich_assets where game_id = ${gameId} and not (id = any(${sql.array(Object.values(assets))}::uuid[]))`;
+  return { rules, assets, missing: [...names].filter(name => !assets[name]) };
+}
+
 app.get('/games/:slug/glossary/sprites/:id', async (c) => {
   const id = c.req.param('id');
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return fail(404, 'Спрайт не найден');
@@ -1044,7 +1113,18 @@ app.post('/games/:slug/glossary/sprites', async (c) => {
 
 app.post('/games/:slug/glossary', async (c) => {
   const { game } = await requireManager(c);
-  const { entries } = await body<{ entries: (Term & { sprite_base64?: string | null })[] }>(c);
+  const input = await body<{ entries: (Term & { sprite_base64?: string | null })[]; archive_base64?: string; preview?: boolean }>(c);
+  let entries = input.entries;
+  let rich: ReturnType<typeof prepareRich> | undefined;
+  if (input.archive_base64 !== undefined) {
+    if (typeof input.archive_base64 !== 'string' || input.archive_base64.length > 4000000) return fail(400, 'ZIP до 3 МБ');
+    const unpacked = await unpackGlossary(Buffer.from(input.archive_base64, 'base64'), game.source_lang,
+      async (bytes: Uint8Array, size: number) => inflateRawSync(bytes, { maxOutputLength: size }), 6000000)
+      .catch(() => fail(400, 'Проверьте JSON языков, sprites.json и PNG в архиве'));
+    if (unpacked.rich) rich = prepareRich({ rules: unpacked.rich.rules,
+      files: unpacked.rich.files.map(f => ({ name: f.name, base64: Buffer.from(f.data).toString('base64') })) });
+    entries = unpacked.entries.map(({ png, ...entry }) => png ? { ...entry, sprite_base64: Buffer.from(png).toString('base64') } : entry);
+  }
   if (!Array.isArray(entries) || !entries.length || entries.length > 1000) fail(400, 'Передайте от 1 до 1000 терминов');
   const seen = new Set<string>();
   // Старые клиенты не присылают описания. Обновляем только переданные поля.
@@ -1066,7 +1146,9 @@ app.post('/games/:slug/glossary', async (c) => {
     if (!groups.has(mask)) groups.set(mask, []);
     groups.get(mask)!.push({ ...readSprite(r.sprite_base64), lang: r.lang, term, translation, note, description: r.description?.trim() ?? '', source_description: r.source_description?.trim() ?? '' });
   }
+  if (input.preview === true) return c.json({ saved: 0, richRules: rich?.rules.length, pairs: entries.length, languages: [...new Set(entries.map(e => e.lang))], sprites: entries.filter(e => e.sprite_base64).length });
   await db().begin(async (sql) => {
+    if (rich) await saveRich(sql, game.id, rich);
     for (const [mask, group] of groups) {
       const fields = mask.split(',');
       const rows = group.map((r) => ({ ...r, game_id: game.id }));
