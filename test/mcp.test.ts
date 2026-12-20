@@ -363,6 +363,9 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect((await invoke('import_glossary_zip', { ...input, preview: false })).data.saved).toBe(1);
     expect((await invoke('list_glossary', { query: 'Spirit' })).data.entries[0]).toMatchObject({ ...entry, note: 'Creature', description: 'Дух' });
     const rich = (await invoke('get_game')).data.game.rich_text;
+    const liveRich = await json(await req('/api/games/parallel/rich-text'));
+    expect(liveRich.body.rich_text).toEqual(rich);
+    expect(liveRich.headers.get('cache-control')).toBe('no-store');
     expect(rich.rules).toEqual(rules);
     const icon = '/api/games/parallel/rich-text/' + rich.assets['logo.png'];
     expect((await req(icon)).status).toBe(200);
@@ -376,6 +379,9 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect((await invoke('upsert_glossary', { entries: [{ ...entry, sprite_base64: null }] })).data.saved).toBe(1);
     expect((await req(path)).status).toBe(404);
     expect((await invoke('delete_glossary_entry', entry)).data.deleted).toBe(1);
+    await invoke('upsert_glossary', { entries: [{ term: 'Orchard', translation: 'Сад', lang: 'ru' }] });
+    expect((await read('Сад')).strings[0].glossary).toMatchObject([{ term: 'Orchard' }]);
+    await invoke('delete_glossary_entry', { term: 'Orchard', lang: 'ru' });
     expect((await invoke('list_glossary')).data.total).toBe(1);
     await invoke('upload_source_files', { files: [file('en.json', { a: 'Garden', b: 'Tiralin', c: 'Spell' }), file('more.json', { b: 'Wood' })] });
     expect((await read('Сад')).total).toBe(0);

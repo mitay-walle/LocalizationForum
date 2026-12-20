@@ -402,7 +402,7 @@ app.get('/games/:slug/strings', async (c) => {
     limits: variantLimits(),
     strings: rows.map(({ total: _t, extra_sources, ...r }) => ({
       ...r, sources: { [g.source_lang]: r.source, ...extra_sources },
-      glossary: matchingTerms(glossary, r.source, [lang, ...Object.keys(extra_sources ?? {})]),
+      glossary: matchingTerms(glossary, r.source, lang, extra_sources ?? {}),
       variants: byString.get(r.id) ?? [],
     })),
   });
@@ -968,6 +968,13 @@ function readSprite(value: string | null | undefined) {
   }
 }
 
+app.get('/games/:slug/rich-text', async c => {
+  const [game] = await db()`select rich_text from games where slug = ${c.req.param('slug')}`;
+  if (!game) return fail(404, 'Игра не найдена');
+  c.header('Cache-Control', 'no-store');
+  return c.json({ rich_text: game.rich_text });
+});
+
 app.get('/games/:slug/rich-text/:id', async c => {
   const id = c.req.param('id');
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return fail(404, 'Нет файла');
@@ -1050,15 +1057,21 @@ function glossaryRows(gameId: number) {
   return db()<(Term & {sprite_id: string})[]>`select term, lang, translation, description, source_description, note, coalesce(sprite_id::text, '') as sprite_id from glossary where game_id = ${gameId} order by term, lang`;
 }
 
-function matchingTerms(entries: Term[], source: string, languages: string[]) {
-  const text = source.toLowerCase();
-  return entries.filter((entry) => {
-    if (!languages.includes(entry.lang)) return false;
-    const term = entry.term.toLowerCase();
+function matchingTerms(entries: Term[], source: string, target: string, extra: Record<string, string>) {
+  const primary = source.toLowerCase();
+  const parallel = new Map(Object.entries(extra).map(([code, value]) => [code, value.toLowerCase()]));
+  function contains(text: string, value: string) {
+    const term = value.toLowerCase();
+    if (!term) return false;
     for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
       if (!/[\p{L}\p{N}]/u.test(text[i - 1] ?? '') && !/[\p{L}\p{N}]/u.test(text[i + term.length] ?? '')) return true;
     }
     return false;
+  }
+  return entries.filter(entry => {
+    const alt = parallel.get(entry.lang);
+    return ((entry.lang === target || alt !== undefined) && contains(primary, entry.term))
+      || (alt !== undefined && contains(alt, entry.translation));
   });
 }
 

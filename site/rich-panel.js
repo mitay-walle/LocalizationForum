@@ -1,0 +1,158 @@
+import { t } from './i18n.js';
+import { zzRules } from './rich.js';
+
+export function glossaryTabs(box, rich) {
+  const tabs = [...box.querySelectorAll('[role=tab]')];
+  function select(index) {
+    tabs.forEach((tab, i) => {
+      tab.setAttribute('aria-selected', String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      box.querySelector('#' + tab.getAttribute('aria-controls')).hidden = i !== index;
+    });
+  }
+  tabs.forEach((tab, i) => {
+    tab.onclick = () => {
+      select(i);
+      const [path, query] = location.hash.split('?');
+      const params = new URLSearchParams(query);
+      if (i) params.set('tab', 'rich-text');
+      else params.delete('tab');
+      history.replaceState(history.state, '', path + (params.size ? '?' + params : ''));
+    };
+    tab.onkeydown = e => {
+      const index = { ArrowRight: 1 - i, ArrowLeft: 1 - i, Home: 0, End: 1 }[e.key];
+      if (index === undefined) return;
+      e.preventDefault();
+      tabs[index].focus();
+      tabs[index].click();
+    };
+  });
+  select(rich ? 1 : 0);
+}
+
+export function richPanel(editable) {
+  return `<div class="rich-layout">
+    <section>
+      <h2>${t('gl.examples')}</h2>
+      <p class="muted">${t('gl.try')}</p>
+      <div data-examples></div>
+      ${editable ? `<div class="actions">
+        <button class="btn small" data-add="style">+ ${t('gl.style')}</button>
+        <button class="btn small" data-add="icon">+ ${t('gl.icon')}</button>
+        <button class="btn small" data-add="break">+ ${t('gl.newline')}</button>
+      </div>` : ''}
+    </section>
+    <section class="form">
+      <h2>${t('gl.sample')}</h2>
+      <label>${t('gl.key')}<input data-key></label>
+      <label>${t('gl.raw')}<textarea rows="3" data-sample></textarea></label>
+      <output></output>
+      ${editable ? `<div data-fields class="form"></div>
+        <details><summary>${t('gl.files')}</summary>
+          <p data-assets class="muted"></p>
+          <label>PNG · WOFF2 · TTF · OTF<input type="file" multiple accept=".png,.woff2,.ttf,.otf"></label>
+        </details>
+        <details><summary>${t('gl.rulesJson')}</summary>
+          <p class="muted">${t('gl.richHelp')}</p>
+          <label>JSON<textarea data-json rows="10" spellcheck="false" class="mono"></textarea></label>
+          <button class="btn small" data-preset>${t('gl.preset')}</button>
+        </details>
+        <div class="actions"><button class="btn primary" data-rich-save>${t('common.save')}</button>
+        <button class="link" data-reset>${t('common.cancel')}</button></div>
+        <p aria-live="polite"></p>` : ''}
+    </section>
+  </div>`;
+}
+
+export function setupExamples(panel, render, esc) {
+  const get = selector => panel.querySelector(selector);
+  const editor = get('[data-json]');
+  const fields = get('[data-fields]');
+  const examples = get('[data-examples]');
+  const sample = get('[data-sample]'), key = get('[data-key]'), out = get('output');
+  let rules = [], index = 0;
+  const example = rule => {
+    const text = t('gl.exampleWord');
+    if (rule.open) return rule.open + text + rule.close;
+    return rule.break ? text + rule.token + t('gl.exampleLine') : rule.token + ' ' + text;
+  };
+  function preview() {
+    out.innerHTML = render(sample.value, key.value, rules);
+  }
+  function draw() {
+    if (editor) editor.value = JSON.stringify(rules, null, 2);
+    examples.innerHTML = rules.map((rule, i) => {
+      const text = example(rule);
+      return `<button class="rich-example" aria-pressed="${index === i}" data-example="${i}">
+        <span><code>${esc(text)}</code><small>${esc(rule.prefix || '*')} · ${esc(rule.sprite || rule.font || t(rule.break ? 'gl.newline' : 'gl.style'))}</small></span>
+        <span>${render(text, rule.prefix || '', rules)}</span></button>`;
+    }).join('') || `<p class="muted">${t('gl.noRules')}</p>`;
+    preview();
+  }
+  function select(i, fill = true) {
+    index = i;
+    const rule = rules[i];
+    if (fill) {
+      key.value = (rule?.prefix || '') + 'example';
+      sample.value = rule ? example(rule) : t('gl.exampleWord');
+    }
+    draw();
+    if (!fields) return;
+    if (!rule) { fields.innerHTML = ''; return; }
+    const input = (name, label, attrs = '') => `<label>${label}<input data-field="${name}" value="${esc(rule[name] ?? '')}" ${attrs}></label>`;
+    const check = (name, label) => `<label class="check"><input type="checkbox" data-field="${name}" ${rule[name] ? 'checked' : ''}> ${label}</label>`;
+    fields.innerHTML = `<h3>${t('gl.editRule')}</h3>
+      ${input('prefix', t('gl.prefix'))}
+      ${rule.open !== undefined ? `<div class="row2">${input('open', t('gl.open'))}${input('close', t('gl.close'))}</div>
+        ${input('font', t('gl.font'), 'placeholder="serif"')}
+        <div class="row2">${input('color', t('gl.color'), 'placeholder="#f2d2aa"')}${input('outline', t('gl.outline'), 'placeholder="#24170e"')}</div>
+        <div class="row2">${input('size', t('gl.size'), 'type="number" step="0.05" min="0.5" max="3"')}${input('spacing', t('gl.spacing'), 'type="number" step="0.005" min="-0.05" max="0.3"')}</div>
+        <div class="actions">${check('bold', t('gl.bold'))}${check('italic', t('gl.italic'))}</div>`
+        : input('token', t('gl.tag')) + (rule.break ? '' : input('sprite', t('gl.icon') + ' · PNG'))}
+      <button class="link" data-remove>${t('gl.removeRule')}</button>`;
+    get('[data-remove]').onclick = () => { rules.splice(index, 1); select(Math.max(0, index - 1)); };
+  }
+  examples.onclick = e => {
+    const button = e.target.closest('[data-example]');
+    if (!button) return;
+    select(Number(button.dataset.example));
+    examples.children[index].focus({ preventScroll: true });
+  };
+  sample.oninput = key.oninput = preview;
+  if (editor) {
+    fields.oninput = e => {
+      const input = e.target, name = input.dataset.field;
+      if (!name) return;
+      const rule = rules[index];
+      const old = example(rule);
+      if (!input.value && !['open','close','token','sprite'].includes(name)) delete rule[name];
+      else rule[name] = input.type === 'checkbox' ? input.checked : input.type === 'number' ? input.valueAsNumber : input.value;
+      if (old === sample.value) sample.value = example(rule);
+      if (name === 'prefix') key.value = input.value + 'example';
+      draw();
+    };
+    editor.oninput = () => {
+      try {
+        const next = JSON.parse(editor.value);
+        if (!Array.isArray(next) || next.length > 512 || next.some(r => !r || typeof (r.open || r.token) !== 'string' ||
+          !(r.open || r.token) || (r.open && (typeof r.close !== 'string' || !r.close)))) throw Error();
+        rules = next;
+        const raw = editor.value, pos = editor.selectionStart;
+        select(Math.min(index, Math.max(0, rules.length - 1)), false);
+        editor.value = raw;
+        editor.setSelectionRange(pos, pos);
+      } catch {
+        fields.innerHTML = examples.innerHTML = '';
+        out.textContent = t('gl.invalidRules');
+      }
+    };
+    get('[data-preset]').onclick = () => { rules = structuredClone(zzRules); select(0); };
+    panel.querySelectorAll('[data-add]').forEach(button => button.onclick = () => {
+      const defaults = { style: { open: '[b]', close: '[/b]', bold: true }, icon: { token: '[icon]', sprite: 'icon.png' }, break: { token: '[br]', break: true } };
+      rules.push(defaults[button.dataset.add]);
+      select(rules.length - 1);
+      fields.querySelector('[data-field]:not([data-field=prefix])').focus();
+    });
+  }
+  return saved => { rules = structuredClone(saved || []); select(0); };
+}

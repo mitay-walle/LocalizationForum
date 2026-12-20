@@ -18,7 +18,7 @@ export function installFonts(config, url) {
 
 // Literal markers only. Unknown tags and unmatched delimiters remain visible.
 export function richParts(text, key, rules) {
-  const active = rules.filter(r => key.startsWith(r.prefix || '')).sort((a,b) =>
+  const active = rules.filter(r => (r.open ? r.close : r.token) && key.startsWith(r.prefix || '')).sort((a,b) =>
     (b.prefix || '').length - (a.prefix || '').length || (b.open || b.token).length - (a.open || a.token).length);
   const byFirst = new Map();
   for (const rule of active) {
