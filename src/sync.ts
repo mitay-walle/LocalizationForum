@@ -1,4 +1,4 @@
-import { validateVariant, type Rule } from './validate.js';
+import { validateVariant, type Rule, type SpriteRule } from './validate.js';
 import { createHash } from 'node:crypto';
 import { db } from './db.js';
 import { PASSTHROUGH, extOf, fileFormat, formatsForExtension, mappedFormat, resolveFormat, suggestFormat, type Format, type OutString } from './formats/index.js';
@@ -33,6 +33,7 @@ export interface Game {
   source_lang: string;
   languages: string[];
   rules: Record<string, unknown>;
+  rich_text?: { rules?: SpriteRule[] } | null;
   /** {".xml": "rimworld", ".png": "-"} — формат по расширению; "-" — копировать как есть */
   format_map?: Record<string, string>;
   description?: string | null;
@@ -369,7 +370,7 @@ export async function importTranslation(game: Game, lang: string, files: InFile[
   const valid = matched.filter((r) => {
     const format = formats.get(r.file);
     if (format !== 'zanzarah') return true;
-    const issues = validateVariant(r.source, r.text, game.rules[lang] as Rule[], format).filter((i) => i.level === 'error');
+    const issues = validateVariant(r.source, r.text, game.rules[lang] as Rule[], format, game.rich_text?.rules, r.key).filter((i) => i.level === 'error');
     if (issues.length) rejected.push({ file: r.file, key: r.key, issues: issues.map((i) => i.message) });
     return !issues.length;
   });

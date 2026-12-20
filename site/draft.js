@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { lineMarker } from './rich.js';
+import { lineMarker, richParts } from './rich.js';
 
 export function draftTools() {
   return `<div class="draft-bar">
@@ -47,6 +47,38 @@ export function draftMap(root, rules) {
     return [p.node, p.offset + Math.max(0, Math.min(p.length, offset - p.pos))];
   }
   return { value, offsetOf, pointAt };
+}
+
+// Paint literal tags without rewriting the editable DOM or moving the caret.
+const draftHighlights = new WeakMap();
+export function highlightDraft(root, key, rules) {
+  if (!globalThis.CSS?.highlights) return;
+  for (const [name, range] of draftHighlights.get(root) || []) CSS.highlights.get(name)?.delete(range);
+  draftHighlights.delete(root);
+  if (root.hidden || root.dataset.mode !== 'breaks') return;
+
+  const map = draftMap(root, rules);
+  const ranges = [];
+  let pos = 0;
+  for (const { marker, text, rule } of richParts(map.value, key, rules)) {
+    const end = pos + (marker ?? text).length;
+    if (marker && !rule?.break) {
+      const name = rule?.sprite ? 'draft-sprite' : 'draft-style';
+      const range = document.createRange();
+      range.setStart(...map.pointAt(pos));
+      range.setEnd(...map.pointAt(end));
+      if (!CSS.highlights.has(name)) CSS.highlights.set(name, new Highlight());
+      CSS.highlights.get(name).add(range);
+      ranges.push([name, range]);
+    }
+    pos = end;
+  }
+  draftHighlights.set(root, ranges);
+}
+
+export function clearDraftHighlights() {
+  globalThis.CSS?.highlights?.delete('draft-sprite');
+  globalThis.CSS?.highlights?.delete('draft-style');
 }
 
 // Use the game's literal delimiters. A name after the delimiter can also

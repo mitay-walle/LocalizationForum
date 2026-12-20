@@ -80,9 +80,9 @@ async function gameBySlug(slug: string): Promise<Game> {
 }
 
 async function stringWithGame(id: number) {
-  const [row] = await db()<(Game & { string_id: number; source: string; source_hash: string; file: string })[]>`
-    select s.id as string_id, s.source, s.source_hash, s.file,
-           g.id, g.slug, g.title, g.repo, g.format, g.format_map, g.source_lang, g.languages, g.rules, g.encodings
+  const [row] = await db()<(Game & { string_id: number; key: string; source: string; source_hash: string; file: string })[]>`
+    select s.id as string_id, s.key, s.source, s.source_hash, s.file,
+           g.id, g.slug, g.title, g.repo, g.format, g.format_map, g.source_lang, g.languages, g.rules, g.encodings, g.rich_text
     from strings s join games g on g.id = s.game_id
     where s.id = ${id} and not s.removed`;
   if (!row) fail(404, 'Строка не найдена');
@@ -105,13 +105,13 @@ async function body<T>(c: Context): Promise<T> {
 /** Проверки перевода: плейсхолдеры + правила языка игры + ограничения формата файла. */
 type SourceInfo = { encoding: string; format: string | null };
 
-async function checkText(g: Game & { source: string; file?: string }, lang: string, text: string, info?: SourceInfo, existing = false) {
+async function checkText(g: Game & { source: string; key: string; file?: string }, lang: string, text: string, info?: SourceInfo, existing = false) {
   // Формат — у каждого файла свой: каким файл разобран при загрузке, иначе по карте форматов игры
   let src = info;
   if (!src && g.file) [src] = await db()<SourceInfo[]>`select encoding, format from source_files where game_id = ${g.id} and path = ${g.file}`;
   const slug = src?.format ?? (g.file ? fileFormat(g, g.file) : g.format);
   if (existing && slug !== 'zanzarah') return [];
-  const issues = validateVariant(g.source, text, g.rules[lang] as Rule[], slug);
+  const issues = validateVariant(g.source, text, g.rules[lang] as Rule[], slug, g.rich_text?.rules, g.key);
   const format = slug && slug !== PASSTHROUGH ? await resolveFormat(slug) : null;
   for (const m of format?.validate?.(text) ?? []) issues.unshift({ level: 'error', message: m });
   // Символы, которых нет в кодировке выгрузки этого файла для языка (только для однобайтовых и прочих неюникодных)
@@ -565,7 +565,7 @@ app.post('/games/:slug/approve-ai', async (c) => {
       conflicts.add(r.string_id);
       continue;
     }
-    const issues = (await checkText({ ...game, file: r.file, source: r.source }, lang, r.text, r)).filter((i) => i.level === 'error');
+    const issues = (await checkText({ ...game, key: r.key, file: r.file, source: r.source }, lang, r.text, r)).filter((i) => i.level === 'error');
     if (issues.length) rejected.push({ file: r.file, key: r.key, issues });
     else {
       ids.push(r.id);
@@ -724,7 +724,7 @@ async function upsertGame(meta: GameMeta, rules: Record<string, Rule[]> = {}): P
       format_map = games.format_map || excluded.format_map,
       languages = excluded.languages, repo = coalesce(excluded.repo, games.repo), rules = excluded.rules,
       updated_at = now()
-    returning id, slug, title, repo, format, format_map, source_lang, languages, rules`;
+    returning id, slug, title, repo, format, format_map, source_lang, languages, rules, rich_text`;
   return g;
 }
 
@@ -1367,7 +1367,7 @@ app.post('/games/:slug/translation', async (c) => {
   const byPath = new Map(sources.map((f) => [f.path, f]));
   const ok: typeof rows = [];
   for (const r of rows) {
-    const issues = (await checkText({ ...game, source: r.source, file: r.file }, lang, r.text, byPath.get(r.file))).filter((i) => i.level === 'error');
+    const issues = (await checkText({ ...game, key: r.key, source: r.source, file: r.file }, lang, r.text, byPath.get(r.file))).filter((i) => i.level === 'error');
     if (issues.length) rejected.push({ file: r.file, key: r.key, issues: issues.map((i) => i.message) });
     else ok.push(r);
   }

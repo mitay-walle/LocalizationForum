@@ -1,6 +1,6 @@
 import { selectedSource, setupTooltips, termRanges } from './source-view.js';
 import { glossaryTabs, richPanel, setupExamples, renderAssets } from './rich-panel.js';
-import { draftTools, setupDrafts } from './draft.js';
+import { draftTools, setupDrafts, highlightDraft, clearDraftHighlights } from './draft.js';
 import { richParts, installFonts, sampleId, lineMarker } from './rich.js';
 import { packGlossary, unpackGlossary } from './glossary-package.js';
 import { makeZip, spriteFiles, matchSprites } from './zip.js';
@@ -343,6 +343,7 @@ function href(slug, lang, params = {}) {
 }
 
 async function route() {
+  clearDraftHighlights();
   const { parts, q } = parseRoute();
   try {
     if (parts[0] === 'new') await renderNewGame();
@@ -1368,9 +1369,9 @@ document.addEventListener('input', (e) => {
   if (!ta) return;
   const card = ta.closest('[data-string]');
   const draft = card.querySelector('.rich-draft');
+  const row = draft && state.data.strings.find(s => s.id == ta.dataset.id);
+  const config = state.game.rich_text;
   if (draft && !e.fromEditor) {
-    const row = state.data.strings.find(s => s.id == ta.dataset.id);
-    const config = state.game.rich_text;
     if (ta.value.includes('\n')) {
       const marker = lineMarker(config.rules, row.key);
       const convert = value => value.replaceAll('\n', () => marker);
@@ -1393,6 +1394,7 @@ document.addEventListener('input', (e) => {
       for (const sprite of draft.querySelectorAll('img.rich-icon')) sprite.draggable = false;
     }
   }
+  if (draft) highlightDraft(draft, row.key, config.rules);
   ta.style.height = 'auto';
   ta.style.height = ta.scrollHeight + 2 + 'px';
   card.querySelector('.draft-toggle').classList.toggle('has-draft', !!ta.value.trim());

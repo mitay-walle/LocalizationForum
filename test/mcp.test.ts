@@ -281,6 +281,20 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     const after = await read();
     expect(after.strings[0].approved).toBeUndefined();
     expect(after.strings[0].variants).toMatchObject([{ id: vid, author: 'ann', votes: 1, ai: true, was_approved_in_revision: 1 }]);
+
+    await db()`update games set rich_text = '{"rules":[{"prefix":"strings.","token":"{200}","sprite":"orb.png"}]}' where slug = 'zan'`;
+    const [row] = await db()`select s.id from strings s join games g on s.game_id = g.id where g.slug = 'zan' and s.key = 'strings.1'`;
+    const spriteText = '{200}80% медленнее';
+    const propose = (check: boolean) => req(`/api/strings/${row.id}/variants`, {
+      method: 'POST', headers: { Authorization: `Bearer ${boss}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang: 'ru', text: spriteText, check }),
+    });
+    expect((await json(await propose(true))).body.issues).toMatchObject([{ level: 'warn' }]);
+    expect((await propose(false)).ok).toBe(true);
+    const approved = await callTool(owner, 'upload_translation_files', {
+      ...scope, mode: 'approve', files: files({ 'strings.1': spriteText }),
+    });
+    expect(approved.data.imported).toBe(1);
   });
 
   it('loads a whole parallel source and manages glossary without modifying votes, approvals or export', async () => {

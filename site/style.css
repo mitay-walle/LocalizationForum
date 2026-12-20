@@ -601,6 +601,8 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .str :is(.text-mode,.draft-bar,.propose-row) button:is(:hover,:focus-visible) { color: var(--accent); background: var(--accent-soft); }
 .str .propose-row .btn:not(:hover,:focus-visible) { background: transparent; box-shadow: none; color: var(--ink); }
 .str .propose-row .primary:not(:hover,:focus-visible) { color: var(--accent); }
+.rich-draft::highlight(draft-sprite) { color: var(--accent); background-color: var(--accent-soft); }
+.rich-draft::highlight(draft-style) { color: var(--voting); background-color: var(--voting-soft); }
 .rt-token { font: 600 .95em var(--mono); color: var(--voting); background: var(--voting-soft); }
 .rt-sprite { color: var(--accent); background: var(--accent-soft); }
 .rt-break { color: var(--warn); background: var(--warn-soft); }

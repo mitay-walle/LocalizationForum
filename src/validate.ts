@@ -10,6 +10,12 @@ export interface Rule {
   level?: 'error' | 'warn';
 }
 
+export interface SpriteRule {
+  prefix?: string;
+  sprite?: string;
+  token?: string;
+}
+
 export interface Issue {
   level: 'error' | 'warn';
   message: string;
@@ -51,7 +57,7 @@ function tokens(text: string, zan: boolean): Map<string, number> {
   return out;
 }
 
-export function checkPlaceholders(source: string, translation: string, zan = false): Issue[] {
+export function checkPlaceholders(source: string, translation: string, zan = false, sprites: SpriteRule[] = [], key = ''): Issue[] {
   const src = tokens(source, zan);
   const dst = tokens(translation, zan);
   const issues: Issue[] = [];
@@ -60,8 +66,9 @@ export function checkPlaceholders(source: string, translation: string, zan = fal
     if (have < n) issues.push({ level: t === '\\n' ? 'warn' : 'error', message: `Не хватает ${t}${n > 1 ? ` (нужно ${n}, есть ${have})` : ''}` });
   }
   for (const [t, n] of dst) {
-    if (!src.has(t)) issues.push({ level: 'error', message: `Лишний ${t}, его нет в оригинале` });
-    else if (n > (src.get(t) ?? 0) && t !== '\\n') issues.push({ level: zan ? 'error' : 'warn', message: `${t} встречается больше раз, чем в оригинале` });
+    const extraSprite = /^\{\d+\}$/.test(t) && sprites.some(r => r.sprite && r.token === t && key.startsWith(r.prefix || ''));
+    if (!src.has(t)) issues.push({ level: extraSprite ? 'warn' : 'error', message: `Лишний ${t}, его нет в оригинале` });
+    else if (n > (src.get(t) ?? 0) && t !== '\\n') issues.push({ level: zan && !extraSprite ? 'error' : 'warn', message: `${t} встречается больше раз, чем в оригинале` });
   }
   return issues;
 }
@@ -80,11 +87,11 @@ export function checkRules(translation: string, rules: Rule[] = []): Issue[] {
   return issues;
 }
 
-export function validateVariant(source: string, translation: string, rules: Rule[] = [], format?: string | null): Issue[] {
+export function validateVariant(source: string, translation: string, rules: Rule[] = [], format?: string | null, sprites: SpriteRule[] = [], key = ''): Issue[] {
   const text = translation;
   if (!text.trim()) return [{ level: 'error', message: 'Пустой перевод' }];
   if (text.length > 10000) return [{ level: 'error', message: 'Слишком длинный текст' }];
-  const issues = [...checkPlaceholders(source, text, format === 'zanzarah'), ...checkRules(text, rules)];
+  const issues = [...checkPlaceholders(source, text, format === 'zanzarah', sprites, key), ...checkRules(text, rules)];
   if (text !== text.trim()) issues.push({ level: 'warn', message: 'Пробелы в начале или в конце строки' });
   return issues;
 }
