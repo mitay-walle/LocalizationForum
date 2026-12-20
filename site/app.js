@@ -836,30 +836,40 @@ async function renderGame(slug, lang, q) {
 
   const settingsHref = `#/g/${encodeURIComponent(slug)}/settings`;
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  const counts = { ...st, all: st.total, untranslated: st.total - st.approved - st.stale };
+  const language = (codes, selected, action, label) => codes.length > 1
+    ? `<select data-act="${action}" title="${label}" aria-label="${label}">${codes.map(code =>
+      `<option value="${esc(code)}" ${code === selected ? 'selected' : ''}>${esc(langName(code))}</option>`).join('')}</select>`
+    : `<span title="${label}">${esc(langName(selected))}</span>`;
+  const icon = (label, path, attrs, tag = 'a') =>
+    `<${tag} class="tool-icon" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></${tag}>`;
+  const download = 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5';
   view.innerHTML = `
     <div class="layout">
       <aside class="side">${renderSide(files.files, st)}</aside>
       <section>
-        <div class="stats">
-          <span>${t('game.translated')} <b>${pct(st.approved, st.total)}%</b></span>
-          <span>${t('game.approved')} <b>${st.approved}</b></span>
-          <span>${t('game.voting')} <b>${st.voting}</b></span>
-          <span>${t('game.stale')} <b>${st.stale}</b></span>
-          <span>${t('game.total')} <b>${st.total}</b></span>
-          ${originals.length > 1 ? `<label>${t('game.original')} <select data-act="original">${originals.map(code =>
-            `<option value="${esc(code)}" ${code === original ? 'selected' : ''}>${esc(langName(code))}</option>`).join('')}</select></label>` : ''}
-          ${game.languages.length > 1 ? `<span>${t('game.language')} <select data-act="lang">${game.languages.map((l) => `<option value="${esc(l)}" ${l === lang ? 'selected' : ''}>${esc(langName(l))}</option>`).join('')}</select></span>` : ''}
-          <span class="spacer"></span>
-          ${!st.approved ? '' : !snapshot.on ? `<button class="btn small" data-act="download" data-slug="${esc(slug)}" data-lang="${esc(lang)}">${t('game.download')}</button>`
-            : game.repo ? `<a class="btn small" href="https://github.com/${esc(game.repo)}/releases?q=${encodeURIComponent(lang + '-')}&expanded=true" target="_blank" rel="noopener">${t('game.download')}</a>` : ''}
-          <a class="btn small" href="#/g/${encodeURIComponent(slug)}/glossary">${t('gl.title')}</a>
-          ${canManage ? `<a class="btn small" href="${settingsHref}">${t('game.settings')}</a>` : ''}
+        <div data-rev-host>
+          <div class="stats">
+            <div class="lang-pair">
+              ${language(originals, original, 'original', t('game.original'))}
+              <span aria-hidden="true">→</span>
+              ${language(game.languages, lang, 'lang', t('game.language'))}
+            </div>
+            <b title="${t('game.translated')} · ${st.approved} / ${st.total}">${pct(st.approved, st.total)}%</b>
+            ${renderStageBanner(status?.[lang], canMod)}
+            <div class="tool-links">
+              ${!st.approved ? '' : !snapshot.on ? icon(t('game.download'), download, `data-act="download" data-slug="${esc(slug)}" data-lang="${esc(lang)}"`, 'button')
+                : game.repo ? icon(t('game.download'), download, `href="https://github.com/${esc(game.repo)}/releases?q=${encodeURIComponent(lang + '-')}&expanded=true" target="_blank" rel="noopener"`) : ''}
+              ${icon(t('gl.title'), 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15', `href="#/g/${encodeURIComponent(slug)}/glossary"`)}
+              ${canManage ? icon(t('game.settings'), 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z', `href="${settingsHref}"`) : ''}
+            </div>
+          </div>
+          <div class="rev-box" hidden></div>
         </div>
-        ${renderStageBanner(status?.[lang], canMod)}
         ${ban ? renderBanBanner(ban) : ''}
         ${!st.total ? `<div class="empty">${t('game.noStrings')}${canManage ? ' ' + t('game.noStringsUpload', { href: settingsHref }) : ''}</div>` : ''}
         <div class="toolbar">
-          <nav class="tabs">${FILTERS.map((id) => `<a href="${href(slug, lang, { ...params, filter: id, page: 1 })}" class="${params.filter === id ? 'on' : ''}">${t('filter.' + id)}</a>`).join('')}</nav>
+          <nav class="tabs">${FILTERS.map((id) => `<a href="${href(slug, lang, { ...params, filter: id, page: 1 })}" class="${params.filter === id ? 'on' : ''}">${t('filter.' + id)} <small>${counts[id]}</small></a>`).join('')}</nav>
           <input class="search" type="search" placeholder="${esc(t('game.search'))}" value="${esc(params.q)}" data-act="search">
         </div>
         ${data.strings.length ? data.strings.map(renderString).join('') : `<div class="empty">${t('game.nothing')}</div>`}
@@ -872,16 +882,32 @@ async function renderGame(slug, lang, q) {
     </div>`;
 }
 
+document.addEventListener('click', e => {
+  const menu = view.querySelector('.stage-menu[open]');
+  if (menu && (!menu.contains(e.target) || e.target.closest('button'))) menu.open = false;
+});
+document.addEventListener('keydown', e => {
+  const menu = view.querySelector('.stage-menu[open]');
+  if (e.key === 'Escape' && menu) {
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  }
+});
+
 function renderStageBanner(info, canMod) {
   const cur = info?.status || 'open';
   const [, , desc] = stageInfo(cur);
   const when = info?.updated_at ? ` · ${esc(info.by || '')} ${new Date(info.updated_at).toLocaleDateString(getLocale())}` : '';
-  const ctl = canMod
-    ? `<span class="spacer"></span><div class="seg" role="group" aria-label="${esc(t('stage.aria'))}">${STAGES.map((k) => `<button type="button" data-act="stage" data-v="${k}" class="${k === cur ? 'on' : ''}">${esc(stageInfo(k)[1])}</button>`).join('')}</div>`
-    : '';
   const rev = `<span class="rev-label" title="${esc(t('rev.help'))}">${t('rev.label', { n: info?.revision ?? 1 })}</span>`;
-  const revBtn = canMod && !snapshot.on ? revisionButton(state.slug, state.lang, (state.st?.approved ?? 0) + (state.st?.stale ?? 0), cur) : '';
-  return `<div data-rev-host><div class="stage-banner ${cur}">${stageChip(cur)}${rev}<span class="muted">${esc(desc)}${when}</span>${ctl}${revBtn}</div><div class="rev-box" hidden></div></div>`;
+  const label = `<span class="stage ${cur}" title="${esc(desc)}${when}">${esc(stageInfo(cur)[1])}</span> ${rev}`;
+  if (!canMod || snapshot.on) return `<div>${label}</div>`;
+  return `<details class="stage-menu">
+    <summary aria-label="${t('stage.aria')} · ${esc(stageInfo(cur)[1])}">${label}</summary>
+    <div role="group" aria-label="${t('stage.aria')}">
+      ${STAGES.map(k => `<button data-act="stage" data-v="${k}" title="${esc(stageInfo(k)[2])}" aria-pressed="${k === cur}">${esc(stageInfo(k)[1])}</button>`).join('')}
+      ${revisionButton(state.slug, state.lang, state.st.approved + state.st.stale, cur)}
+    </div>
+  </details>`;
 }
 
 // ---------- ревизии: «Новая ревизия» снимает все утверждения языка (тексты остаются вариантами) ----------
@@ -983,13 +1009,17 @@ const hideGlossaryTip = setupTooltips(view, el => {
     info = `<div>${ruleLabel(rule)}<br><small>${params.join(' · ')}</small>${gameImage(rule, state.game.rich_text, state.slug)}</div>`;
   }
   if (!el.dataset.hit) return info;
-  return info + el.dataset.hit.split(',').map(i => row?.glossary?.[i]).filter(Boolean).map(e => {
-    const sprite = e.sprite_id ? `<img alt="" src="${esc(API)}/games/${encodeURIComponent(state.slug)}/glossary/sprites/${encodeURIComponent(e.sprite_id)}">` : '';
-    return `<div>${sprite}<b>${esc(e.term)}</b> → <b>${esc(e.translation)}</b> <small>${esc(e.lang)}</small>
-      ${e.description ? `<p lang="${esc(e.lang)}">${esc(e.description)}</p>` : ''}
-      ${e.source_description ? `<p lang="${esc(state.game.source_lang)}">${esc(e.source_description)}</p>` : ''}
-      ${e.note ? `<small>${esc(e.note)}</small>` : ''}</div>`;
-  }).join('');
+  const primary = state.game.source_lang;
+  const { code } = selectedSource(row, primary, state.original);
+  const hits = el.dataset.hit.split(',').map(i => row.glossary[i]).filter(Boolean);
+  const entry = hits.find(e => code === primary ? e.source_description : e.lang === code) || hits[0];
+  if (!entry) return info;
+  const local = code !== primary && entry.lang === code && entry.translation;
+  const word = local ? entry.translation : entry.term;
+  const description = local ? entry.description : entry.source_description;
+  const sprite = hits.find(e => e.sprite_id)?.sprite_id;
+  const image = sprite ? `<img alt="" src="${esc(API)}/games/${encodeURIComponent(state.slug)}/glossary/sprites/${encodeURIComponent(sprite)}">` : '';
+  return info + `<div lang="${esc(local ? code : primary)}">${image}<b>${esc(word)}</b>${description ? '<p>' + esc(description) + '</p>' : ''}</div>`;
 });
 
 // Reload just the formatting on return from the glossary. Leave drafts,
@@ -1260,6 +1290,12 @@ document.addEventListener('input', (e) => {
     }
     if (ta.hidden) {
       draft.innerHTML = renderRich(ta.value, row.key, config, state.slug, draft.dataset.mode, esc, 'edit');
+      // Chrome moves a caret out of an empty inline style. Keep an editable
+      // anchor until the user types, without adding it to the wire format.
+      for (const span of draft.querySelectorAll('span[data-rich-tip]:empty')) {
+        span.dataset.anchor = '';
+        span.textContent = '\u200b';
+      }
       if (draft.lastChild?.nodeName === 'BR') draft.append(document.createElement('br'));
     }
   }

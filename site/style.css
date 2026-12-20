@@ -157,12 +157,25 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .side-sort button { flex: 1; border: 0; background: none; padding: 0.35em 0; cursor: pointer; font-size: 0.8rem; color: var(--muted); }
 .side-sort button.on { background: var(--panel); color: var(--ink); box-shadow: var(--shadow-soft); font-weight: 600; }
 
-.stats { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0 0 16px; color: var(--muted); font-size: 0.93rem; }
-.stats b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.stats select { width: auto; padding: 0.2em 0.5em; }
+.stats, .lang-pair, .tool-links { display: flex; align-items: center; gap: 8px; }
+.stats { gap: 10px 16px; flex-wrap: wrap; margin-bottom: 12px; color: var(--muted); font-size: .9rem; }
+.stats b { color: var(--accent); font-variant-numeric: tabular-nums; }
+.lang-pair { min-width: 0; max-width: 100%; color: var(--ink); }
+.stats select { min-width: 0; width: auto; max-width: 13em; padding: 6px 8px; background: var(--panel); }
+.tool-links { margin-left: auto; gap: 4px; }
+.tool-icon { display: grid; place-items: center; border: 0; background: var(--panel); width: 36px; height: 36px; color: var(--ink); cursor: pointer; }
+.tool-icon:hover { background: var(--accent-soft); color: var(--accent); }
+.tool-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.stage-menu { position: relative; }
+.stage-menu summary { cursor: pointer; }
+.stage-menu [role=group] { position: absolute; z-index: 4; top: calc(100% + 6px); left: 0; background: var(--panel); box-shadow: var(--shadow-lift); padding: 6px; min-width: 100%; }
+.stage-menu button { display: block; width: 100%; border: 0; text-align: left; background: transparent; padding: 8px; white-space: nowrap; color: var(--ink); cursor: pointer; }
+.stage-menu button:hover, .stage-menu button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.stage-menu button[data-rev-open] { margin-top: 6px; border-top: 1px solid var(--sep); }
+.tabs small { opacity: .8; font-variant-numeric: tabular-nums; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; }
 .tabs { display: flex; flex-wrap: wrap; background: var(--panel); box-shadow: var(--shadow-soft); }
-.tabs a { padding: 0.4em 0.9em; color: var(--ink); font-size: 0.93rem; }
+.tabs a { padding: 0.45em 0.65em; color: var(--ink); font-size: 0.93rem; }
 .tabs a.on { background: var(--accent); color: var(--accent-ink); }
 .tabs a:hover { text-decoration: none; }
 .toolbar .search { flex: 1; min-width: 180px; width: auto; background: var(--panel); box-shadow: var(--shadow-soft); }

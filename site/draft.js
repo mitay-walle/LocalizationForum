@@ -22,15 +22,16 @@ export function draftMap(root, rules) {
   const points = [];
   function walk(node) {
     if (node.nodeType === 3) {
-      points.push({ node, offset: 0, pos: value.length, length: node.data.length });
-      value += node.data;
+      const offset = node.parentNode?.hasAttribute('data-anchor') && node.data.startsWith('\u200b') ? 1 : 0;
+      points.push({ node, offset, pos: value.length, length: node.data.length - offset });
+      value += node.data.slice(offset);
       return;
     }
     const rule = rules[node.dataset?.richTip];
     if (rule?.token) { value += rule.token; return; }
     if (rule?.open) value += rule.open;
     for (let i = 0; i <= node.childNodes.length; i++) {
-      points.push({ node, offset: i, pos: value.length, length: 0 });
+      if (i || node.dataset?.anchor === undefined) points.push({ node, offset: i, pos: value.length, length: 0 });
       if (node.childNodes[i]) walk(node.childNodes[i]);
     }
     if (rule?.close) value += rule.close;
@@ -38,7 +39,7 @@ export function draftMap(root, rules) {
   walk(root);
   function offsetOf(node, offset) {
     const p = points.find(p => p.node === node && (p.length || p.offset === offset));
-    return p ? p.pos + (p.length ? offset : 0) : value.length;
+    return p ? p.pos + (p.length ? Math.max(0,offset - p.offset) : 0) : value.length;
   }
   function pointAt(offset) {
     const p = points.find(p => offset >= p.pos && offset <= p.pos + p.length)

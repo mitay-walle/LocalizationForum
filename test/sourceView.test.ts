@@ -73,3 +73,13 @@ it('maps editable text and inline sprites to exact raw selection offsets', () =>
   expect(map.offsetOf(root, 2)).toBe(7);
   expect(map.pointAt(12)).toEqual([root,3]);
 });
+
+it('keeps the caret inside a new inline tag without exporting its editing anchor', () => {
+  const text = {nodeType:3, data:'\u200b', parentNode:{hasAttribute: () => true}};
+  const root = {childNodes:[{dataset:{richTip:'0', anchor:''}, childNodes:[text]}]};
+  const rules = [{open:'{5*', close:'}'}];
+  expect(draftMap(root,rules).pointAt(3)).toEqual([text,1]);
+  text.data += 'Z';
+  expect(draftMap(root,rules).value).toBe('{5*Z}');
+  expect(draftMap(root,rules).offsetOf(text,2)).toBe(4);
+});
