@@ -278,6 +278,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect(JSON.parse(Buffer.from(out.data.base64, 'base64').toString())).toEqual({ 'strings.1': '80% медленнее', 'dialogue.2': '{4*Страж}~~{6001}', c: '<свободно>', d: 'Помощь', e: 'Да' });
     expect((await callTool(apiToken, 'start_revision', scope)).isError).toBe(true);
     expect((await callTool(owner, 'start_revision', scope)).data).toMatchObject({ revision: 2, archived: 5, stage: 'open' });
+    expect((await callTool(owner, 'get_revision_history', { ...scope, revision: 1 })).data).toMatchObject({ total: 5 });
     const after = await read();
     expect(after.strings[0].approved).toBeUndefined();
     expect(after.strings[0].variants).toMatchObject([{ id: vid, author: 'ann', votes: 1, ai: true, was_approved_in_revision: 1 }]);

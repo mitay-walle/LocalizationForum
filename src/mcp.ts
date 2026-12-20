@@ -444,9 +444,18 @@ function buildServer(call: Call, login: string, base: string) {
   );
 
   tool(
+    'get_revision_history',
+    'Read archived approvals',
+    'Read 50 archived approvals per page, including the previous text, author, votes and approval details.',
+    { game: z.string(), lang: z.string(), revision: z.number().int().positive(), page: z.number().int().positive().default(1) },
+    async ({ game, lang, revision, page }) => guard('GET', `${g(game)}/revisions/${revision}?lang=${encodeURIComponent(lang)}&page=${page}`),
+    true,
+  );
+
+  tool(
     'start_revision',
     'Start revision',
-    'Only on explicit request. By default reopen approvals for voting. With clean=true keep approvals as the export baseline and archive all active variants with authors and votes.',
+    'Only on explicit request. By default reopen approvals for voting. With clean=true start at zero approvals and proposals. Archive approvals, variants, authors and votes. Export uses source text until new approvals.',
     { game: z.string(), lang: z.string(), stage: z.enum(['open', 'review']).default('open'), clean: z.boolean().default(false) },
     async ({ game, lang, stage, clean }) => guard('POST', `${g(game)}/revision`, { lang, stage, clean }),
   );

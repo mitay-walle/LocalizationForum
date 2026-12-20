@@ -512,17 +512,6 @@ app.get('/games/:slug/credits', async (c) => {
 
 // Submissions and votes
 
-// Filter before applying proposal quotas so a full file only spends quota on changes.
-async function cleanBaseline(gameId: number, lang: string, ids: number[]) {
-  const rows = await db()<{ string_id: number; text: string }[]>`
-    select a.string_id, a.text from language_status ls
-    join clean_revisions cr on cr.game_id = ls.game_id and cr.lang = ls.lang and cr.revision = ls.revision - 1
-    join strings s on s.game_id = ls.game_id
-    join approved a on a.string_id = s.id and a.lang = ls.lang and a.source_hash = s.source_hash
-    where ls.game_id = ${gameId} and ls.lang = ${lang} and s.id = any(${ids})`;
-  return new Map(rows.map(r => [r.string_id, r.text]));
-}
-
 app.post('/strings/:id/variants', async (c) => {
   const user = await requireUser(c);
   const s = await stringWithGame(Number(c.req.param('id')));
@@ -533,8 +522,6 @@ app.post('/strings/:id/variants', async (c) => {
   if (check) return c.json({ issues }); // Validate without saving.
   await requireStage(user, s.id, lang, 'propose');
   if (issues.some((i) => i.level === 'error')) return c.json({ error: 'Variant failed validation', issues }, 422);
-  if ((await cleanBaseline(s.id, lang, [s.string_id])).get(s.string_id) === value)
-    fail(422, 'This text is already approved');
   // Serialize limit checks per user to avoid concurrent submissions exceeding the limit.
   const exempt = await isModerator(user, s.id, lang);
   const L = variantLimits();
@@ -1462,13 +1449,7 @@ app.post('/games/:slug/translation', async (c) => {
   const byPath = new Map(sources.map((f) => [f.path, f]));
   const warnings: typeof rejected = [];
   const ok: typeof rows = [];
-  const baseline = await cleanBaseline(game.id, lang, rows.map(r => r.string_id));
-  let matching = 0;
   for (const r of rows) {
-    if (baseline.get(r.string_id) === r.text) {
-      matching++;
-      continue;
-    }
     const issues = (await checkText({ ...game, key: r.key, source: r.source, file: r.file }, lang, r.text, byPath.get(r.file))).filter((i) => i.level === 'error');
     if (community && byPath.get(r.file)?.format === 'rimworld' && r.text.length <= 10000) {
       // Upstream grammar rules and lookup expressions can differ from English.
@@ -1505,7 +1486,7 @@ app.post('/games/:slug/translation', async (c) => {
       const ins = await sql`insert into variants ${sql(batch, 'string_id', 'lang', 'text', 'author_id', 'ai')} on conflict (string_id, lang, text) where archived_revision is null do nothing`;
       proposed += ins.count;
     }
-    return { proposed, duplicates: matching + list.length - proposed, limited };
+    return { proposed, duplicates: list.length - proposed, limited };
   });
   return c.json({ ...res, ...(warnings.length ? { warnings: warnings.length, warningSample: warnings.slice(0, 5) } : {}), rejected: rejected.length, rejectedSample: rejected.slice(0, 20), unknown, unchanged, errors });
 });
@@ -1830,6 +1811,27 @@ app.post('/games/:slug/status', async (c) => {
 
 // Translation revisions
 
+// Read archived approvals independently of active voting and export.
+app.get('/games/:slug/revisions/:revision', async c => {
+  const game = await gameBySlug(c.req.param('slug'));
+  const lang = checkLang(game, c.req.query('lang'));
+  const revision = Number(c.req.param('revision'));
+  const page = Number(c.req.query('page') ?? 1);
+  if (![revision, page].every(n => Number.isSafeInteger(n) && n > 0 && n <= 2147483647)) fail(400, 'Invalid revision or page');
+  const [count] = await db()`select count(*)::int as total from approved_history
+    where game_id = ${game.id} and lang = ${lang} and revision = ${revision}`;
+  const approvals = await db()`
+    select h.string_id, s.file, s.key, h.text, h.variant_id, u.login as author,
+      m.login as approved_by, h.approved_at, v.ai,
+      (select count(*)::int from votes where variant_id = h.variant_id) as votes
+    from approved_history h join strings s on s.id = h.string_id
+    left join variants v on v.id = h.variant_id
+    left join users u on u.id = v.author_id left join users m on m.id = h.moderator_id
+    where h.game_id = ${game.id} and h.lang = ${lang} and h.revision = ${revision}
+    order by h.string_id, h.id limit ${PAGE} offset ${(page - 1) * PAGE}`;
+  return c.json({ revision, lang, page, total: count.total, approvals });
+});
+
 /** Check moderation rights and bans before starting a revision. */
 async function revisionScope(c: Context, undo = false) {
   const user = await requireUser(c);
@@ -1846,8 +1848,7 @@ async function revisionScope(c: Context, undo = false) {
 }
 
 /**
- * Archive the current approvals in approved_history and preserve their texts
- * as variants, including direct moderator edits that had no variant.
+ * Archive approvals. Only traditional revisions return them to voting.
  * Increment the revision number and apply the requested stage if supplied.
  */
 app.post('/games/:slug/revision', async (c) => {
@@ -1867,13 +1868,17 @@ app.post('/games/:slug/revision', async (c) => {
       where s.game_id = ${g.id} and a.lang = ${lang} and (a.variant_id is null or v.archived_revision is not null)
       on conflict (string_id, lang, text) where archived_revision is null do nothing`;
     const archived = await tx`
+      with previous as (
+        delete from approved a using strings s
+        where s.id = a.string_id and s.game_id = ${g.id} and a.lang = ${lang}
+        returning a.*
+      )
       insert into approved_history (game_id, lang, revision, string_id, text, variant_id, source_hash, moderator_id, approved_at)
       select ${g.id}, a.lang, ${ls.revision}, a.string_id, a.text,
         case when ${clean} then a.variant_id else coalesce(a.variant_id,
           (select v.id from active_variants v where v.string_id = a.string_id and v.lang = a.lang and v.text = a.text)) end,
         a.source_hash, a.moderator_id, a.approved_at
-      from approved a join strings s on s.id = a.string_id
-      where s.game_id = ${g.id} and a.lang = ${lang}`;
+      from previous a`;
     let archivedVariants = 0;
     if (clean) {
       await tx`insert into clean_revisions (game_id, lang, revision) values (${g.id}, ${lang}, ${ls.revision})`;
@@ -1881,7 +1886,7 @@ app.post('/games/:slug/revision', async (c) => {
         from strings s where s.id = v.string_id and s.game_id = ${g.id}
           and v.lang = ${lang} and v.archived_revision is null`;
       archivedVariants = moved.count;
-    } else await tx`delete from approved a using strings s where s.id = a.string_id and s.game_id = ${g.id} and a.lang = ${lang}`;
+    }
     const [next] = await tx<{ revision: number; status: Status }[]>`
       update language_status set revision = revision + 1, status = ${stage ?? ls.status}, updated_by = ${user.id}, updated_at = now()
       where game_id = ${g.id} and lang = ${lang} returning revision, status`;
@@ -1901,14 +1906,7 @@ app.post('/games/:slug/revision/undo', async (c) => {
     const clean = await tx`delete from clean_revisions where game_id = ${g.id} and lang = ${lang} and revision = ${prev} returning revision`;
     if (clean.length) {
       const changes = await tx`
-        with baseline as (select string_id, text, variant_id, source_hash, moderator_id, approved_at
-          from approved_history where game_id = ${g.id} and lang = ${lang} and revision = ${prev}),
-        current_rows as (select a.* from approved a join strings s on s.id = a.string_id
-          where s.game_id = ${g.id} and a.lang = ${lang})
-        select 1 from baseline b full join current_rows a using (string_id)
-        where (a.string_id,a.text,a.variant_id,a.source_hash,a.moderator_id,a.approved_at)
-          is distinct from (b.string_id,b.text,b.variant_id,b.source_hash,b.moderator_id,b.approved_at)
-        union all select 1 from active_variants v join strings s on s.id = v.string_id
+        select 1 from active_variants v join strings s on s.id = v.string_id
           where s.game_id = ${g.id} and v.lang = ${lang} limit 1`;
       if (changes.length) fail(409, 'Cannot undo a clean revision after new contributions or approval changes');
       await tx`update variants v set archived_revision = null from strings s where s.id = v.string_id
@@ -1916,7 +1914,7 @@ app.post('/games/:slug/revision/undo', async (c) => {
     }
     const [{ n }] = await tx<{ n: number }[]>`
       select count(*)::int as n from approved a join strings s on s.id = a.string_id where s.game_id = ${g.id} and a.lang = ${lang}`;
-    if (!clean.length && n) fail(409, `Revision ${ls.revision} has ${n} approved strings. Undo would discard them.`);
+    if (n) fail(409, `Revision ${ls.revision} has ${n} approved strings. Undo would discard them.`);
     const restored = await tx`
       insert into approved (string_id, lang, text, variant_id, source_hash, moderator_id, approved_at)
       select string_id, lang, text, variant_id, source_hash, moderator_id, coalesce(approved_at, now())
@@ -1926,7 +1924,7 @@ app.post('/games/:slug/revision/undo', async (c) => {
     const [next] = await tx<{ revision: number; status: Status }[]>`
       update language_status set revision = ${prev}, status = ${stage ?? ls.status}, updated_by = ${user.id}, updated_at = now()
       where game_id = ${g.id} and lang = ${lang} returning revision, status`;
-    return { revision: next.revision, restored: clean.length ? n : restored.count, stage: next.status };
+    return { revision: next.revision, restored: restored.count, stage: next.status };
   });
   return c.json(result);
 });

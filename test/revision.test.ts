@@ -109,13 +109,13 @@ describe.skipIf(!url)('translation revisions', async () => {
     expect(s.a.approved_text).toBe('А');
   });
 
-  it('archives proposals and votes while keeping the export baseline and protecting new work', async () => {
+  it('archives proposals and votes with zero active approvals and protects new work', async () => {
     const opts = { lang: 'ru', stage: 'open', clean: true };
     const start = await strings();
     const id = start.a.variants[0].id;
     expect((await rev('mod', { ...opts, clean: 'false' })).status).toBe(400);
     expect((await rev('mod', opts)).json).toMatchObject({ archived: 1, archivedVariants: 2, clean: true });
-    expect((await strings()).a).toMatchObject({ approved_text: 'А', variants: [] });
+    expect((await strings()).a).toMatchObject({ approved_text: null, variants: [] });
     expect((await strings('uk')).a.approved_text).toBe('А-uk');
     expect((await undo('mod', { lang: 'ru' })).status).toBe(200);
     expect((await strings()).a.variants[0].id).toBe(id);
@@ -125,11 +125,13 @@ describe.skipIf(!url)('translation revisions', async () => {
     expect((await rev('mod', opts)).json.archivedVariants).toBe(3);
     expect((await call(null, 'GET', '/games/rv/strings?lang=ru&filter=voting')).json.total).toBe(0);
     const exp = (await call(null, 'GET', '/games/rv/export?lang=ru')).json;
-    expect(JSON.parse(exp.files[0].content).a).toBe('А');
+    expect(JSON.parse(exp.files[0].content).a).toBe('A');
+    const archive = await call(null, 'GET', '/games/rv/revisions/2?lang=ru');
+    expect(archive.json).toMatchObject({ total: 1, approvals: [{ text: 'А', author: 'alice', votes: 1 }] });
     expect((await call('alice', 'DELETE', `/variants/${id}`)).status).toBe(404);
     expect((await call('alice', 'DELETE', `/variants/${id}/vote`)).status).toBe(404);
     expect((await call('mod', 'POST', `/strings/${start.a.id}/approve`, { lang: 'ru', variantId: id })).status).toBe(404);
-    expect((await call('alice', 'POST', `/strings/${start.a.id}/variants`, { lang: 'ru', text: 'А' })).status).toBe(422);
+    expect((await call('alice', 'POST', `/strings/${start.a.id}/variants`, { lang: 'ru', text: 'А' })).status).toBe(201);
     const repeated = await call('alice', 'POST', '/games/rv/translation', {
       lang: 'ru', mode: 'propose', files: [{ path: 'en.json', content: JSON.stringify({ a: 'А', c: 'New' }) }],
     });
@@ -138,9 +140,41 @@ describe.skipIf(!url)('translation revisions', async () => {
     expect(fresh.status).toBe(201);
     expect(fresh.json.id).not.toBe(old.json.id);
     await call('alice', 'POST', `/variants/${fresh.json.id}/vote`);
-    expect((await strings()).a.variants).toMatchObject([{ id: fresh.json.id, votes: 1 }]);
+    const current = (await strings()).a;
+    expect(current.variants).toMatchObject([{ text: 'А', votes: 0 }, { id: fresh.json.id, votes: 1 }]);
+    expect((await call('mod', 'POST', `/strings/${start.a.id}/approve`, { lang: 'ru', variantId: current.variants[0].id })).status).toBe(200);
+    expect((await strings()).a.approved_text).toBe('А');
     expect(await db()`select u.login from votes x join variants v on v.id = x.variant_id
       join users u on u.id = v.author_id where v.id = ${id} and v.archived_revision = 2`).toMatchObject([{ login: 'alice' }]);
     expect((await undo('mod', { lang: 'ru' })).status).toBe(409);
+  });
+
+  it('repairs only exact r2 copies for targeted clean ZanZarah languages', async () => {
+    const migration = readFileSync(join(import.meta.dirname, '../db/migrations/016_zanzarah_clean_r3.sql'), 'utf8');
+    await db().begin(async tx => {
+      for (const table of ['games', 'strings', 'language_status', 'clean_revisions', 'approved', 'approved_history'])
+        await tx.unsafe(`create temporary table ${table} on commit drop as select * from public.${table} limit 0`);
+      await tx.unsafe(`
+        insert into games (id, slug) values (1, 'zanzarah'), (2, 'other');
+        insert into strings (id, game_id) select n, case when n = 10 then 2 else 1 end from generate_series(1,10) n;
+        insert into language_status (game_id, lang, revision) values
+          (1,'ja',3), (1,'ko',3), (1,'zh-Hans',3), (1,'pl',4), (1,'cs',3), (2,'ja',3);
+        insert into clean_revisions select game_id,lang,2 from language_status where lang <> 'cs';
+        insert into approved (string_id, lang, text, source_hash, approved_at)
+          select id, case id when 6 then 'ko' when 7 then 'zh-Hans' when 8 then 'pl' when 9 then 'cs' else 'ja' end,
+          'old', 'hash', now() from strings;
+        insert into approved_history (game_id, revision, string_id, lang, text, source_hash, approved_at)
+          select s.game_id, 2, s.id, a.lang, a.text, a.source_hash, a.approved_at from approved a join strings s on s.id=a.string_id;
+        update approved set text='edit' where string_id=2;
+        update approved set approved_at=now()+interval '1 second' where string_id=3;
+        update approved set moderator_id=42 where string_id=4;
+        update approved set variant_id=17 where string_id=5;
+      `);
+      expect((await tx.unsafe(migration)).count).toBe(1);
+      expect((await tx.unsafe(migration)).count).toBe(0);
+      expect(await tx`select string_id from approved order by string_id`).toHaveLength(9);
+      expect(await tx`select * from approved where string_id=1`).toHaveLength(0);
+      expect(await tx`select * from approved_history`).toHaveLength(10);
+    });
   });
 });
