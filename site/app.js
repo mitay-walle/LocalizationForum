@@ -1805,8 +1805,10 @@ async function renderSettings(slug, q = new URLSearchParams()) {
           <label>${t('set.repo')}<input name="repo" value="${esc(game.repo || '')}" placeholder="owner/name"></label>
         </div>
         <div class="field"><span class="field-label"><span>${t('new.languages')} ${helpTip(t('set.languagesHint'))}</span></span>${langPicker('languages', game.languages, [game.source_lang, ...references.map((r) => r.lang)])}</div>
-        <p class="muted">${t('set.address', { slug: `<span class="mono">${esc(game.slug)}</span>`, lang: esc(game.source_lang) })}</p>
-        <div class="actions">${settingsButton('common.save', 'save')}</div>
+        <div class="field-actions">
+          <p class="muted">${t('set.address', { slug: `<span class="mono">${esc(game.slug)}</span>`, lang: esc(game.source_lang) })}</p>
+          ${settingsButton('common.save', 'save')}
+        </div>
         <ul class="issues"></ul>
       </form>
 
@@ -1816,8 +1818,10 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         <div class="row2">
           ${LINK_KINDS.map((k) => `<label>${t('info.' + k)}<input name="link_${k}" type="url" value="${esc((game.links || []).find((l) => l.kind === k)?.url || '')}" placeholder="https://…"></label>`).join('')}
         </div>
-        <label><span>${t('info.cover')} ${helpTip(t('info.coverHint'))}</span><input name="cover_url" type="url" value="${esc(game.cover_url || '')}" placeholder="https://…/header.jpg"></label>
-        <div class="actions">${settingsButton('common.save', 'save')}</div>
+        <div class="field-actions">
+          <label><span>${t('info.cover')} ${helpTip(t('info.coverHint'))}</span><input name="cover_url" type="url" value="${esc(game.cover_url || '')}" placeholder="https://…/header.jpg"></label>
+          ${settingsButton('common.save', 'save')}
+        </div>
         <ul class="issues"></ul>
       </form>
 
@@ -1843,7 +1847,10 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         <div data-fmap></div>
         <div class="fmap-add"><label>${t('fmap.addExt')}<input name="newExt" placeholder=".txt" autocomplete="off" spellcheck="false"></label>
           ${settingsButton('fmap.add', 'add', 'type="button" data-fmap-add', false)}</div>
-        <div class="actions">${settingsButton('common.save', 'save')}${settingsButton('set.reparse', 'reparse', 'type="button" data-reparse', false)}<a href="#/formats">${t('fmap.custom')}</a></div>
+        <div class="field-actions">
+          <a href="#/formats">${t('fmap.custom')}</a>${settingsButton('set.reparse', 'reparse', 'type="button" data-reparse', false)}
+          ${settingsButton('common.save', 'save')}
+        </div>
         <ul class="issues"></ul>
       </form>
 
@@ -1851,8 +1858,10 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         <h2>${t('set.source')} ${helpTip(t('fmap.uploadHint'))}</h2>
         <p class="muted">${t('set.sourceNow', { files: `<b data-count="files">${files}</b>`, strings: `<b data-count="strings">${strings}</b>` })}</p>
         ${filePicker()}
-        <label class="check"><input type="checkbox" name="replace"> ${t('set.replace')}</label>
-        <div class="actions">${settingsButton('set.upload', 'upload')}${files ? settingsButton('set.reparse', 'reparse', 'type="button" data-reparse', false) : ''}</div>
+        <div class="field-actions">
+          <label class="check"><input type="checkbox" name="replace"> ${t('set.replace')}</label>
+          ${settingsButton('set.upload', 'upload')}${files ? settingsButton('set.reparse', 'reparse', 'type="button" data-reparse', false) : ''}
+        </div>
         <ul class="issues"></ul>
       </form>
 
@@ -1860,19 +1869,18 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         <h2>${t('ref.title')} ${helpTip(t('ref.help', { lang: esc(langName(game.source_lang)) }))}</h2>
         <div data-refs></div>
         <label>${t('new.sourceLang')}<input name="lang" placeholder="ru" required></label>
-        ${filePicker(textExtensions(game.format_map))}
-        <div class="actions"><button class="btn primary">${t('ref.preview')}</button></div>
+        ${filePicker(textExtensions(game.format_map), `<button class="btn primary">${t('ref.preview')}</button>`)}
         <ul class="issues"></ul>
       </form>
 
       <form class="panel form" data-form="originals">
         <h2>${t('orig.title')} ${helpTip(t('orig.help', { days: 30 }))}</h2>
-        <div class="orig-tools">
+        <div class="orig-tools field-actions">
           <input type="search" name="q" placeholder="${esc(t('orig.filter'))}" aria-label="${esc(t('orig.filter'))}" autocomplete="off">
+          <button type="button" class="btn bad" data-orig-del-sel disabled>${t('orig.deleteSel', { n: 0 })}</button>
         </div>
         <div data-orig><p class="muted">${t('app.loading')}</p></div>
         <div class="orig-confirm" hidden></div>
-        <div class="actions"><button type="button" class="btn bad" data-orig-del-sel disabled>${t('orig.deleteSel', { n: 0 })}</button></div>
         <div data-orig-trash></div>
         <ul class="issues"></ul>
       </form>
@@ -1882,8 +1890,10 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         <label>${t('set.lang')}<select name="lang">${langOptions(false)}</select></label>
         ${filePicker(textExtensions(game.format_map))}
         <label class="check"><input type="checkbox" name="ai"> ${t('str.ai')}</label>
-        <label class="check"><input type="checkbox" name="overwrite"> ${t('set.overwrite')}</label>
-        <div class="actions"><button class="btn primary">${t('set.importBtn')}</button></div>
+        <div class="field-actions">
+          <label class="check"><input type="checkbox" name="overwrite"> ${t('set.overwrite')}</label>
+          <button class="btn primary">${t('set.importBtn')}</button>
+        </div>
         <ul class="issues"></ul>
       </form>
 
@@ -1902,7 +1912,10 @@ async function renderSettings(slug, q = new URLSearchParams()) {
             .join('')}
         </fieldset>
         <label><span>${t('set.version')} ${helpTip(t('set.versionHint'))}</span><input name="version" placeholder="${esc(t('set.versionPh'))}" pattern="[0-9A-Za-z][0-9A-Za-z._\\-]{0,39}"></label>
-        <div class="actions"><button class="btn primary" ${game.repo ? '' : 'disabled'}>${t('set.publishBtn')}</button>${game.repo ? `<a href="https://github.com/${esc(game.repo)}" target="_blank" rel="noopener">${t('set.openRepo')}</a>` : `<span class="muted">${t('set.repoFirst')}</span>`}</div>
+        <div class="field-actions">
+          ${game.repo ? `<a href="https://github.com/${esc(game.repo)}" target="_blank" rel="noopener">${t('set.openRepo')}</a>` : `<span class="muted">${t('set.repoFirst')}</span>`}
+          <button class="btn primary" ${game.repo ? '' : 'disabled'}>${t('set.publishBtn')}</button>
+        </div>
         <ul class="issues"></ul>
       </form>
 
@@ -1915,11 +1928,11 @@ async function renderSettings(slug, q = new URLSearchParams()) {
               <button type="button" class="link" data-act="mod-remove" data-login="${esc(m.login)}" data-lang="${esc(m.lang)}">${t('common.remove')}</button></li>`,
           )
           .join('')}</ul>
-        <div class="row2">
-          <label><span>${t('set.login')} ${helpTip(t('set.loginHint'))}</span><input name="login" placeholder="nickname" required></label>
+        <label><span>${t('set.login')} ${helpTip(t('set.loginHint'))}</span><input name="login" placeholder="nickname" required></label>
+        <div class="field-actions">
           <label>${t('set.rights')}<select name="lang">${langOptions(true)}</select></label>
+          ${settingsButton('set.assign', 'assign')}
         </div>
-        <div class="actions">${settingsButton('set.assign', 'assign')}</div>
         <ul class="issues"></ul>
       </form>
 
@@ -1939,15 +1952,19 @@ async function renderSettings(slug, q = new URLSearchParams()) {
           </select></label>
         </div>
         <label>${t('bans.reason')}<input name="reason" required maxlength="500" placeholder="${esc(t('bans.reasonPh'))}"></label>
-        <label class="check"><input type="checkbox" name="purge"> ${t('bans.purge')}</label>
-        <div class="actions"><button class="btn bad">${t('bans.submit')}</button></div>
+        <div class="field-actions">
+          <label class="check"><input type="checkbox" name="purge"> ${t('bans.purge')}</label>
+          <button class="btn bad">${t('bans.submit')}</button>
+        </div>
         <ul class="issues"></ul>
       </form>
 
       <form class="panel form" data-form="rules">
         <h2>${t('set.rules')} ${helpTip(t('set.rulesHelp'))}</h2>
-        <textarea name="rules" class="mono" rows="8" spellcheck="false">${esc(JSON.stringify(game.rules && Object.keys(game.rules).length ? game.rules : { [game.languages[0]]: [] }, null, 2))}</textarea>
-        <div class="actions">${settingsButton('set.rulesSave', 'save')}</div>
+        <div class="field-actions">
+          <textarea name="rules" class="mono" rows="8" spellcheck="false">${esc(JSON.stringify(game.rules && Object.keys(game.rules).length ? game.rules : { [game.languages[0]]: [] }, null, 2))}</textarea>
+          ${settingsButton('set.rulesSave', 'save')}
+        </div>
         <ul class="issues"></ul>
       </form>
 
@@ -1955,24 +1972,21 @@ async function renderSettings(slug, q = new URLSearchParams()) {
       <form class="panel form danger" data-form="delete">
         <h2>${t('set.delete')}</h2>
         <p class="muted">${t('set.deleteHelp')}</p>
-        <label><span>${t('set.deleteConfirm', { slug: `<b class="mono">${esc(game.slug)}</b>` })}</span><input name="confirm" autocomplete="off"></label>
-        <div class="actions"><button class="btn bad">${t('set.deleteBtn')}</button></div>
+        <div class="field-actions">
+          <label><span>${t('set.deleteConfirm', { slug: `<b class="mono">${esc(game.slug)}</b>` })}</span><input name="confirm" autocomplete="off"></label>
+          <button class="btn bad">${t('set.deleteBtn')}</button>
+        </div>
         <ul class="issues"></ul>
       </form>` : ''}
     </div>`;
 
   const forms = Object.fromEntries([...view.querySelectorAll('form[data-form]')].map((f) => [f.dataset.form, f]));
+  const encodingActions = forms.encodings.querySelector('.actions');
+  encodingActions.prepend(encodingActions.previousElementSibling);
+  encodingActions.className = 'field-actions';
   const watchSave = form => {
     const button = form.querySelector('button[data-save]');
     if (!button) return;
-    const actions = button.parentElement;
-    if (actions.children.length > 1 || actions.previousElementSibling?.matches('h2')) actions.append(button);
-    else {
-      const field = actions.previousElementSibling;
-      field.before(actions);
-      actions.prepend(field);
-      actions.classList.add('save-row');
-    }
     const value = () => JSON.stringify([...new FormData(form)].filter(([k]) => k !== 'newExt'));
     let base = value();
     const update = () => button.toggleAttribute('data-primary', base !== value());
@@ -2489,7 +2503,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
 const textExtensions = (map) => Object.entries(map || {}).filter(([k, v]) => k !== '*' && v !== RAW).map(([k]) => k).sort();
 
 /** Restrict the picker to the supplied extensions when requested. */
-function filePicker(accept = []) {
+function filePicker(accept = [], action = '') {
   return `
     <div class="picker">
       ${settingsButton('pick.files', 'files', 'type="button" data-pick="files"', false)}<input type="file" name="files" multiple ${accept.length ? `accept="${esc(accept.join(','))}"` : ''} hidden>
@@ -2497,7 +2511,7 @@ function filePicker(accept = []) {
       <span class="muted picked">${t('pick.none')}</span>
     </div>
     <label><span>${t('enc.pick')} ${helpTip(t('enc.pickHint'))}</span><select name="encoding"><option value="">${t('enc.auto')}</option>${ENCODINGS.map((e) => `<option value="${e}">${e}</option>`).join('')}</select></label>
-    <label><span>${t('pick.prefix')} ${helpTip(t('pick.prefixHint'))}</span><input name="prefix" placeholder="${esc(t('pick.prefixPh'))}"></label>`;
+    ${action ? '<div class="field-actions">' : ''}<label><span>${t('pick.prefix')} ${helpTip(t('pick.prefixHint'))}</span><input name="prefix" placeholder="${esc(t('pick.prefixPh'))}"></label>${action}${action ? '</div>' : ''}`;
 }
 
 // Show the selected file count.

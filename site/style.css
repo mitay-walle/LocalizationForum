@@ -664,13 +664,23 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .game-settings .form { max-width: none; gap: 10px; padding: 16px; overflow-wrap: anywhere; }
 .game-settings .form > *, .game-settings label, .game-settings select { min-width: 0; }
 .game-settings h2 { margin: 0 0 4px; }
-.game-settings .row2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); align-items: start; }
+.game-settings .row2 { grid-template-columns: minmax(0,1fr); gap: 10px; }
+.game-settings .form { container-type: inline-size; }
+.game-settings .form label:not(.check), .game-settings .field {
+  grid-template-columns: min(32cqi, 13rem) minmax(0,1fr);
+  align-items: center; gap: 8px;
+}
+.game-settings .field { align-items: start; }
+.game-settings :is(input, textarea, .lang-picker) { min-width: 0; }
+.game-settings .lp-add { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr) auto; align-items: center; }
+.game-settings .fmap-add label { flex: 1; }
+.game-settings .fmap-add { align-items: center; }
 .game-settings .chips { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
 .game-settings .chip { font-size: .88rem; min-width: 0; }
 .game-settings .chip .mono { font-size: .8rem; }
 .game-settings .chip button { margin-left: auto; }
 .game-settings [data-form=encodings] { gap: 6px; }
-.game-settings .enc-row label { grid-template-columns: minmax(0,1fr) 4.5em minmax(0,1.35fr); align-items: center; font-size: .9rem; }
+.game-settings .form .enc-row label:not(.check) { grid-template-columns: minmax(0,1fr) 4.5em minmax(0,1.35fr); align-items: center; font-size: .9rem; }
 .game-settings .enc-row select { padding: .3em; font-size: inherit; }
 .game-settings .enc-row .mono { font-size: .8rem; }
 .game-settings .tool-icon { background: var(--field); }
@@ -681,9 +691,12 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .game-settings [data-fmap] { overflow-x: auto; }
 .help-tip { display: inline-grid; place-items: center; vertical-align: middle; font: 600 14px/1 sans-serif; color: var(--muted); background: var(--field); border-radius: 50%; width: 23px; height: 23px; cursor: help; }
 .help-tip:is(:focus,:hover) { color: var(--accent); background: var(--accent-soft); }
-@media (max-width: 540px) {
-  .game-settings .enc-row label { grid-template-columns: 1fr auto; }
-  .game-settings .enc-row select { grid-column: 1 / -1; }
+@container (max-width: 450px) {
+  .game-settings .enc-row .mono { display: none; }
+  .game-settings .form .enc-row label:not(.check) { grid-template-columns: minmax(0,1fr) minmax(0,1.35fr); }
+  .game-settings .lp-add select { grid-column: 1 / -1; }
+  .game-settings .lp-add { grid-template-columns: minmax(0,1fr) auto; }
+  .game-settings .field-actions .btn { padding: .45em; font-size: .82rem; }
 }
 
 .str [data-copy] { width: 1.7rem; height: 1.7rem; padding: .25rem; vertical-align: middle; }
@@ -717,8 +730,14 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .file-tree summary { padding: 5px 8px; font-size: .88rem; cursor: pointer; list-style-position: inside; }
 .file-tree summary:hover { background: var(--field); }
 .file-tree details > a { margin-left: .65rem; }
-.game-settings .actions.save-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 8px; }
-.save-row > :first-child { min-width: 0; margin: 0; }
+.game-settings .field-actions, .game-settings .orig-confirm:not([hidden]) {
+  display: grid; grid-template-columns: minmax(0,1fr); grid-auto-flow: column;
+  grid-auto-columns: auto; align-items: center; gap: 8px;
+}
+.game-settings .field-actions > * { min-width: 0; margin: 0; }
+.game-settings .field-actions .btn { max-width: 38cqi; justify-content: center; }
+.game-settings [data-form=reference] .btn.primary,
+.game-settings [data-form=delete] .btn.bad { max-width: 25cqi; padding-inline: .5em; }
 .game-settings [data-save] { margin-left: auto; align-self: end; }
 .game-settings [data-save]:not([data-primary]):not(:hover,:focus-visible) { color: var(--muted); background: transparent; opacity: .65; }
 .game-settings [data-form=originals] { grid-column: 1 / -1; }
