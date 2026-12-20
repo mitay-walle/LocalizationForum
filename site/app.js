@@ -184,7 +184,7 @@ async function snapshotStrings(slug, lang, q) {
     all: () => true,
     untranslated: (s) => s.approved_text == null,
     wip: s => s.variants.some(v => !v.author && !v.ai && v.text !== s.approved_text),
-    voting: (s) => s.approved_text == null && s.variants.length > 0,
+    voting: (s) => s.variants.some(v => v.text !== s.approved_text),
     approved: (s) => s.approved_text != null && !s.stale,
     stale: (s) => s.approved_text != null && !!s.stale,
   }[filter] || (() => true);
@@ -935,7 +935,8 @@ async function renderGame(slug, lang, q) {
 
   const settingsHref = `#/g/${encodeURIComponent(slug)}/settings`;
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
-  const counts = { ...st, all: st.total, untranslated: st.total - st.approved - st.stale };
+  const filters = slug === 'rimworld' ? ['wip', ...FILTERS] : FILTERS;
+  const counts = { wip: 0, ...st, all: st.total, untranslated: st.total - st.approved - st.stale };
   const language = (codes, selected, action, label) => codes.length > 1
     ? `<select data-act="${action}" title="${label}" aria-label="${label}">${codes.map(code =>
       `<option value="${esc(code)}" ${code === selected ? 'selected' : ''}>${esc(langName(code))}</option>`).join('')}</select>`
@@ -968,7 +969,7 @@ async function renderGame(slug, lang, q) {
         ${ban ? renderBanBanner(ban) : ''}
         ${!st.total ? `<div class="empty">${t('game.noStrings')}${canManage ? ' ' + t('game.noStringsUpload', { href: settingsHref }) : ''}</div>` : ''}
         <div class="toolbar">
-          <nav class="tabs">${slug === 'rimworld' ? `<a href="${href(slug, lang, { filter: 'wip' })}" class="${params.filter === 'wip' ? 'on' : ''}">WIP</a>` : ''}${FILTERS.map((id) => `<a href="${href(slug, lang, { ...params, filter: id, page: 1 })}" class="${params.filter === id ? 'on' : counts[id] === 0 ? 'zero' : ''}">${t('filter.' + id)} <small>${counts[id]}</small></a>`).join('')}</nav>
+          <nav class="tabs">${filters.map((id) => `<a href="${href(slug, lang, { ...params, filter: id, page: 1 })}" class="${params.filter === id ? 'on' : counts[id] === 0 ? 'zero' : ''}">${id === 'wip' ? 'WIP' : t('filter.' + id)} <small>${counts[id]}</small></a>`).join('')}</nav>
           <input class="search" type="search" placeholder="${esc(t('game.search'))}" value="${esc(params.q)}" data-act="search">
         </div>
         ${data.strings.length ? data.strings.map(renderString).join('') : `<div class="empty">${t('game.nothing')}</div>`}
@@ -2823,7 +2824,7 @@ function renderSide(files, st) {
       const i = f.file.lastIndexOf('/');
       const dir = i >= 0 ? f.file.slice(0, i + 1) : '';
       const p = f.total ? Math.round((f.approved / f.total) * 100) : 0;
-      const pv = f.total ? Math.round(((f.voting || 0) / f.total) * 100) : 0;
+      const pv = f.total ? Math.round(((f.pending ?? f.voting ?? 0) / f.total) * 100) : 0;
       const title = t('side.fileTitle', { file: f.file, p }) + (f.voting ? t('side.fileVoting', { n: f.voting }) : '');
       return `<a href="${href(slug, lang, { ...params, file: f.file, page: 1 })}" class="${f.file === params.file ? 'on' : ''}" title="${esc(title)}"><span class="fname">${dir ? `<span class="dir">${esc(dir)}</span>` : ''}${esc(f.file.slice(i + 1))}</span><small class="${f.approved === f.total ? 'done' : ''}">${plus(f.voting)}${f.approved}/${f.total}</small><i class="fbar" style="width:${p}%"></i>${pv ? `<i class="fbar vbar" style="left:${p}%;width:${pv}%"></i>` : ''}</a>`;
     })

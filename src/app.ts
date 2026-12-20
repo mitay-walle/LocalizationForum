@@ -290,14 +290,24 @@ async function extensionStats(g: Game) {
   return rows.map((r) => ({ ...r, format: (r.ext ? map[r.ext] : undefined) ?? map['*'] ?? (g.format || null) }));
 }
 
+// A string may be approved and still have other proposals. Count it once per filter.
+function hasAlternative(lang?: string, communityOnly = false) {
+  const sql = db();
+  return sql`exists (select 1 from variants v
+    where v.string_id = s.id and v.lang = ${lang ?? sql`l.lang`}
+      and v.text is distinct from a.text
+      ${communityOnly ? sql`and v.author_id is null and not v.ai` : sql``})`;
+}
+
 app.get('/games/:slug', async (c) => {
   const g = await gameBySlug(c.req.param('slug'));
-  const stats = await db()`
+  const sql = db();
+  const stats = await sql`
     select l.lang,
       count(*) filter (where a.string_id is not null and a.source_hash = s.source_hash)::int as approved,
       count(*) filter (where a.string_id is not null and a.source_hash <> s.source_hash)::int as stale,
-      count(*) filter (where a.string_id is null and exists (
-        select 1 from variants v where v.string_id = s.id and v.lang = l.lang))::int as voting,
+      count(*) filter (where ${hasAlternative()})::int as voting,
+      ${g.slug === 'rimworld' ? sql`count(*) filter (where ${hasAlternative(undefined, true)})::int as wip,` : sql``}
       count(*)::int as total
     from unnest(${g.languages}::text[]) as l(lang)
     cross join strings s
@@ -323,8 +333,9 @@ app.get('/games/:slug/files', async (c) => {
   const lang = checkLang(g, c.req.query('lang'));
   const files = await db()`
     select s.file, count(*)::int as total, count(a.string_id)::int as approved,
+      count(*) filter (where ${hasAlternative(lang)})::int as voting,
       count(*) filter (where a.string_id is null and exists (
-        select 1 from variants v where v.string_id = s.id and v.lang = ${lang}))::int as voting
+        select 1 from variants v where v.string_id = s.id and v.lang = ${lang}))::int as pending
     from strings s left join approved a on a.string_id = s.id and a.lang = ${lang}
     where s.game_id = ${g.id} and not s.removed
     group by s.file order by s.file`;
@@ -352,9 +363,8 @@ app.get('/games/:slug/strings', async (c) => {
   const cond = {
     all: sql`true`,
     untranslated: sql`a.string_id is null`,
-    wip: sql`exists (select 1 from variants v where v.string_id = s.id and v.lang = ${lang}
-      and v.author_id is null and not v.ai and v.text is distinct from a.text)`,
-    voting: sql`a.string_id is null and exists (select 1 from variants v where v.string_id = s.id and v.lang = ${lang})`,
+    wip: hasAlternative(lang, true),
+    voting: hasAlternative(lang),
     approved: sql`a.string_id is not null and a.source_hash = s.source_hash`,
     stale: sql`a.string_id is not null and a.source_hash <> s.source_hash`,
   }[filter];

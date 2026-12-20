@@ -172,9 +172,9 @@ export default {
   'side.sort.name': 'Имя',
   'side.sort.done': 'Готово',
   'side.sort.total': 'Строк',
-  'side.votingTitle': 'Строк с вариантами без утверждения: {n}',
+  'side.votingTitle': 'Строк с вариантами: {n}',
   'side.fileTitle': '{file} — утверждено {p}%',
-  'side.fileVoting': ', с вариантами ещё {n}',
+  'side.fileVoting': ', с вариантами {n}',
 
   // String card
   'str.sourceChanged': 'оригинал изменился',
@@ -461,7 +461,7 @@ export default {
   "ov.translate": "Перевести →",
   "ov.download": "Скачать",
   "ov.downloadTitle": "Релизы: {lang}",
-  "ov.withVariants": "Строк с вариантами без утверждения: {n}",
+  "ov.withVariants": "Строк с вариантами: {n}",
   "ov.noLanguages": "Языков перевода пока нет.",
   "ov.addLang": "+ Добавить язык",
   "ov.langAdded": "Язык «{lang}» добавлен",
