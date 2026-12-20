@@ -329,7 +329,7 @@ export function setupDrafts(view, context) {
     if (!button) return;
     const box = button.closest('.propose');
     const root = box.querySelector('.rich-draft'), ta = box.querySelector('textarea');
-    const { rules, key, option } = context(root);
+    const { rules, key, option, spriteButton } = context(root);
     if (button.hasAttribute('data-clear-style')) {
       close(box);
       if (ta.hidden) remember(root);
@@ -365,12 +365,17 @@ export function setupDrafts(view, context) {
       close(box);
       if (expanded) return;
       const font = button.dataset.tags === 'font';
-      list.innerHTML = rules.map((r,i) => key.startsWith(r.prefix || '') && (font ? r.open : r.sprite) ?
-        `<button type="button" data-insert="${i}">${option(r)}</button>` : '').join('');
+      list.classList.toggle('sprite-picker', !font);
+      list.innerHTML = rules.map((r,i) => {
+        if (!key.startsWith(r.prefix || '')) return '';
+        if (!font) return r.sprite ? spriteButton(r, i) : '';
+        return r.open ? `<button type="button" data-insert="${i}">${option(r)}</button>` : '';
+      }).join('');
+      list.scrollTop = 0;
       list.hidden = false;
       button.setAttribute('aria-expanded', 'true');
-      list.firstElementChild?.focus({ preventScroll: true });
       list.scrollIntoView({ block: 'nearest' });
+      if (font || !e.detail) list.firstElementChild?.focus({ preventScroll: true });
       return;
     }
     if (button.hasAttribute('data-insert')) return insert(box, rules[button.dataset.insert]);
@@ -401,7 +406,11 @@ export function setupDrafts(view, context) {
       trigger?.focus();
       return;
     }
-    const next = { ArrowDown: button.nextElementSibling, ArrowUp: button.previousElementSibling,
+    const grid = list.classList.contains('sprite-picker');
+    const cols = grid ? getComputedStyle(list).gridTemplateColumns.split(' ').length : 1;
+    const index = Array.prototype.indexOf.call(list.children, button);
+    const next = { ArrowDown: list.children[index + cols], ArrowUp: list.children[index - cols],
+      ArrowLeft: grid && button.previousElementSibling, ArrowRight: grid && button.nextElementSibling,
       Home: list.firstElementChild, End: list.lastElementChild }[e.key];
     if (next) { e.preventDefault(); next.focus(); }
   });

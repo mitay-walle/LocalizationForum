@@ -250,6 +250,10 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .completions button[aria-selected=true] { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
 .completions button img.game-sample { height: 44px; }
 .tag-list img { max-height: 54px; }
+.sprite-picker:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 2px; padding: 4px; }
+.sprite-picker button { grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 5px; height: 54px; border: 0; }
+.sprite-picker button img.game-sample { height: 44px; pointer-events: none; }
+.sprite-picker button:empty::after { content: ''; width: 22px; height: 22px; border: 1px dashed var(--muted); }
 .tag-list img, .rich-example img.game-sample { width: 100%; object-fit: contain; height: 68px; }
 .font-rows .rich-example { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr); padding: 10px; }
 .font-rows .sample-header, .font-rows .sample-header:hover { position: sticky; top: 0; background: var(--field); color: var(--muted); font-size: .85rem; cursor: default; }

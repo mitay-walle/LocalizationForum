@@ -1423,6 +1423,10 @@ setupDrafts(view, root => {
   const config = state.game.rich_text;
   return {
     key: row.key, rules: config.rules,
+    spriteButton: (rule, index) => {
+      const label = esc(rule.token + ' · ' + rule.sprite);
+      return `<button type="button" data-insert="${index}" data-help="${label}" aria-label="${label}">${gameImage(rule, config, state.slug)}</button>`;
+    },
     option: rule => {
       const word = rule.open ? renderRich(rule.open + t('gl.exampleWord') + rule.close, row.key, config, state.slug, 'preview', esc, 'sample') : '';
       return `<span>${ruleLabel(rule)}</span><span>${word}</span>${gameImage(rule, config, state.slug)}`;
