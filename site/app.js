@@ -1247,8 +1247,19 @@ function renderString(s) {
       `type="button" data-copy="${esc(url.href)}"`, 'button');
   };
   const chosenVariant = s.stale ? null : s.variants.find((v) => v.id === s.approved_variant);
+  const statusTip = [t(s.stale ? 'str.sourceChanged' : 'str.approved'), s.approved_by].filter(Boolean).join(' · ');
   const approved = s.approved_text != null
-    ? `<div data-share-variant="${chosenVariant?.id || ''}" class="approved ${s.stale ? 'stale' : ''}">${s.stale ? `<span class="badge">${t('str.sourceChanged')}</span>` : ''}<div class="atext" tabindex="0">${format(s.approved_text)}</div><span class="meta">${chosenVariant ? share(chosenVariant.id) : ''}${t('str.approved')}${s.approved_by ? ` · ${esc(s.approved_by)}` : ''}${chosenVariant ? ` · ${t('str.author', { name: esc(chosenVariant.author || t('str.anon')) })}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}` : ''}</span>${mod ? `<button class="btn small unapprove" data-act="unapprove" data-id="${s.id}">${t('str.unapprove')}</button>` : ''}</div>`
+    ? `<div data-share-variant="${chosenVariant?.id || ''}" class="approved ${s.stale ? 'stale' : ''}">
+        <div>
+          ${chosenVariant ? `<header class="vmeta">${esc(chosenVariant.author || t('str.anon'))}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}</header>` : ''}
+          <div class="atext" tabindex="0">${format(s.approved_text)}</div>
+        </div>
+        <div class="vactions">
+          ${icon(statusTip, s.stale ? 'M12 3 2 21h20L12 3M12 9v5m0 3v.1' : 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7', 'role="img" tabindex="0"', 'span')}
+          ${chosenVariant ? share(chosenVariant.id) : ''}
+          ${mod ? icon(t('str.unapprove'), 'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2', `type="button" data-act="unapprove" data-id="${s.id}"`, 'button') : ''}
+        </div>
+      </div>`
     : '';
   const variants = s.variants
     .filter((v) => v !== chosenVariant)

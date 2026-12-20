@@ -200,9 +200,14 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .context { font-size: 0.87rem; color: var(--muted); white-space: pre-wrap; }
 .str-tr > :first-child { margin-top: 0; }
 @media (max-width: 1000px) { .str { grid-template-columns: minmax(0, 1fr); } }
-.approved { margin-top: 12px; padding: 10px 12px; background: var(--accent-soft); }
+.approved { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 12px; margin-top: 12px; padding: 4px 0 4px 12px; background: var(--accent-soft); }
+.approved > :first-child { padding-block: 6px; }
+.str .approved .tool-icon { width: 40px; height: 32px; }
+.str .approved .tool-icon:not(:hover,:focus-visible), .str [data-copy]:not(:hover,:focus-visible) { background: transparent; }
+.approved [role=img] { color: var(--accent); cursor: help; }
+.approved.stale [role=img] { color: var(--warn); }
+.approved [data-act=unapprove]:is(:hover,:focus-visible) { color: var(--warn); background: var(--warn-soft); }
 .approved .atext { white-space: pre-wrap; word-break: break-word; }
-.approved .meta { display: block; font-size: 0.8rem; color: var(--muted); }
 .approved.stale { background: var(--warn-soft); }
 .badge { display: inline-block; padding: 0 6px; font-size: 0.8rem; background: var(--warn); color: var(--panel); margin-bottom: 4px; }
 .ai { display: inline-block; padding: 0 5px; font-size: 0.73rem; font-weight: 600; letter-spacing: 0.04em; background: #6b4fd6; color: #fff; vertical-align: 1px; }
@@ -475,7 +480,6 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .stage-banner > * { min-width: 0; }
 .stage-banner .seg { flex-wrap: wrap; max-width: 100%; }
 
-.approved .unapprove { color: var(--muted); margin-top: 8px; display: block; }
 
 /* Сервер недоступен — показываем сохранённую копию (снимок с GitHub Pages) */
 .snapshot-banner { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center; padding: 10px 24px; background: var(--warn-soft); color: var(--warn); box-shadow: var(--shadow-soft); font-size: 0.93rem; text-align: center; }
@@ -610,7 +614,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
   --secondary: color-mix(in srgb, var(--muted) 78%, var(--panel));
   --indicator: color-mix(in srgb, var(--accent) 62%, var(--panel));
 }
-.str :is(.vmeta,.meta,.ai,.source-lang,.context,.unapprove),
+.str :is(.vmeta,.meta,.ai,.source-lang,.context),
 .str :is(.text-mode,.draft-bar,.propose-row,.vactions) button:not(:hover,:focus-visible) {
   color: var(--secondary, var(--muted));
 }
