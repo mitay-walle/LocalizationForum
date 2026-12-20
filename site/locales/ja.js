@@ -142,7 +142,7 @@ export default {
 
   'set.title': '設定',
   'set.docTitle': '設定 — {game}',
-  'set.back': "← ゲームへ",
+
   'set.allLangs': 'すべての言語（ゲームの管理）',
   'set.main': '基本',
   'set.languagesHint': "リストから選ぶか、コードを入力します（例：pt-BR）。言語を外しても、その訳は保持されたまま非表示になります。",

@@ -142,7 +142,7 @@ export default {
 
   'set.title': 'Réglages',
   'set.docTitle': 'Réglages — {game}',
-  'set.back': "← Retour au jeu",
+
   'set.allLangs': 'toutes les langues (gestion du jeu)',
   'set.main': 'Général',
   'set.languagesHint': "Choisissez dans la liste ou saisissez un code (par ex. pt-BR). Si vous retirez une langue, ses traductions sont conservées mais masquées.",

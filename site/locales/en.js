@@ -240,7 +240,7 @@ export default {
 
   'set.title': 'Settings',
   'set.docTitle': 'Settings — {game}',
-  'set.back': "← To the game",
+
   'set.allLangs': 'all languages (game management)',
   'set.main': 'General',
   'set.languagesHint': "Pick from the list or type a code (e.g. pt-BR). If you remove a language, its translations are kept but hidden.",

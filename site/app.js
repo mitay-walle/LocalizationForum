@@ -1796,7 +1796,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     game.languages.map((l) => `<option value="${esc(l)}">${esc(l)} — ${esc(langName(l))}</option>`).join('');
 
   view.innerHTML = `
-    <div class="page-head"><h1>${esc(game.title)}</h1><a class="btn" href="#/g/${encodeURIComponent(slug)}">${t('set.back')}</a></div>
+    <div class="page-head"><h1>${esc(game.title)}</h1></div>
     <div class="settings game-settings">
       <form class="panel form" data-form="settings">
         <h2>${t('set.main')}</h2>

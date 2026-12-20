@@ -142,7 +142,7 @@ export default {
 
   'set.title': '设置',
   'set.docTitle': '设置 — {game}',
-  'set.back': "← 返回游戏",
+
   'set.allLangs': '所有语言（管理游戏）',
   'set.main': '基本信息',
   'set.languagesHint': "从列表中选择或输入代码（例如 pt-BR）。移除某种语言后，其译文会保留但被隐藏。",

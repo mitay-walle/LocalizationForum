@@ -142,7 +142,7 @@ export default {
 
   'set.title': 'Configurações',
   'set.docTitle': 'Configurações — {game}',
-  'set.back': "← Voltar ao jogo",
+
   'set.allLangs': 'todos os idiomas (gestão do jogo)',
   'set.main': 'Geral',
   'set.languagesHint': "Escolha na lista ou digite um código (ex.: pt-BR). Se remover um idioma, as traduções dele são mantidas, mas ficam ocultas.",
