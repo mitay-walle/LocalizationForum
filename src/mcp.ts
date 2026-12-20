@@ -446,9 +446,9 @@ function buildServer(call: Call, login: string, base: string) {
   tool(
     'start_revision',
     'Start revision',
-    'Only on explicit request. Language moderators can archive approvals and start a new revision while preserving variants and votes.',
-    { game: z.string(), lang: z.string(), stage: z.enum(['open', 'review']).default('open') },
-    async ({ game, lang, stage }) => guard('POST', `${g(game)}/revision`, { lang, stage }),
+    'Only on explicit request. By default reopen approvals for voting. With clean=true keep approvals as the export baseline and archive all active variants with authors and votes.',
+    { game: z.string(), lang: z.string(), stage: z.enum(['open', 'review']).default('open'), clean: z.boolean().default(false) },
+    async ({ game, lang, stage, clean }) => guard('POST', `${g(game)}/revision`, { lang, stage, clean }),
   );
 
   tool(

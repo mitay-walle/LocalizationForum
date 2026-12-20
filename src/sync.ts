@@ -392,9 +392,9 @@ export async function importTranslation(game: Game, lang: string, files: InFile[
         if (!written.length) return 0;
         const variants = written.map((r) => ({ string_id: r.string_id, text: r.text, lang, author_id: author, ai: true }));
         await tx`insert into variants ${tx(variants, 'string_id', 'lang', 'text', 'author_id', 'ai')}
-          on conflict (string_id, lang, text) do nothing`;
+          on conflict (string_id, lang, text) where archived_revision is null do nothing`;
         await tx`update approved a set variant_id = v.id, moderator_id = ${author}
-          from variants v where v.string_id = a.string_id and v.lang = a.lang and v.text = a.text
+          from active_variants v where v.string_id = a.string_id and v.lang = a.lang and v.text = a.text
           and a.lang = ${lang} and a.string_id = any(${written.map((r) => r.string_id)})`;
         return written.length;
       });

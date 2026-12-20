@@ -282,6 +282,12 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect(after.strings[0].approved).toBeUndefined();
     expect(after.strings[0].variants).toMatchObject([{ id: vid, author: 'ann', votes: 1, ai: true, was_approved_in_revision: 1 }]);
 
+    expect((await callTool(owner, 'start_revision', { ...scope, clean: true })).data)
+      .toMatchObject({ revision: 3, clean: true, stage: 'open' });
+    expect((await read()).strings[0].variants).toEqual([]);
+    expect((await callTool(owner, 'upload_translation_files', { ...scope, mode: 'propose', files: files({ d: 'Помощь' }) })).data)
+      .toMatchObject({ proposed: 1 });
+
     await db()`update games set rich_text = '{"rules":[{"prefix":"strings.","token":"{200}","sprite":"orb.png"}]}' where slug = 'zan'`;
     const [row] = await db()`select s.id from strings s join games g on s.game_id = g.id where g.slug = 'zan' and s.key = 'strings.1'`;
     const spriteText = '{200}80% медленнее';

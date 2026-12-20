@@ -268,7 +268,7 @@ app.get('/games', async (c) => {
       coalesce((select jsonb_object_agg(lang, counts) from (
         select v.lang, jsonb_build_object('voting', count(distinct s.id),
           'review', count(distinct s.id) filter (where a.source_hash = s.source_hash)) as counts
-        from variants v join strings s on s.id = v.string_id
+        from active_variants v join strings s on s.id = v.string_id
         left join approved a on a.string_id = s.id and a.lang = v.lang
         where s.game_id = g.id and not s.removed and v.text is distinct from a.text
         group by v.lang) t), '{}') as proposals,
@@ -301,7 +301,7 @@ async function extensionStats(g: Game) {
 // A string may be approved and still have other proposals. Count it once per filter.
 function hasAlternative(lang?: string, communityOnly = false) {
   const sql = db();
-  return sql`exists (select 1 from variants v
+  return sql`exists (select 1 from active_variants v
     where v.string_id = s.id and v.lang = ${lang ?? sql`l.lang`}
       and v.text is distinct from a.text
       ${communityOnly ? sql`and v.author_id is null and not v.ai` : sql``})`;
@@ -367,7 +367,7 @@ app.get('/share/:slug/:lang', async c => {
     from strings s
     left join string_sources r on r.string_id = s.id and r.source_hash = s.source_hash and r.lang = ${query.get('source')}
     left join approved a on a.string_id = s.id and a.lang = ${lang}
-    left join variants v on v.string_id = s.id and v.lang = ${lang} and v.id = ${variant}
+    left join active_variants v on v.string_id = s.id and v.lang = ${lang} and v.id = ${variant}
     where s.id = ${line} and s.game_id = ${game.id} and not s.removed`;
   const value = query.get('approved') === '1' ? row?.approved : variant ? row?.variant : row?.source;
   if (value == null) return c.redirect(target);
@@ -435,7 +435,7 @@ app.get('/games/:slug/strings', async (c) => {
           (select count(*)::int from votes x where x.variant_id = v.id) as votes,
           exists (select 1 from votes x where x.variant_id = v.id and x.user_id = ${user?.id ?? 0}) as mine,
           (select max(h.revision) from approved_history h where h.string_id = v.string_id and h.lang = v.lang and h.text = v.text) as was_approved_rev
-        from variants v left join users u on u.id = v.author_id
+        from active_variants v left join users u on u.id = v.author_id
         where v.string_id = any(${ids}) and v.lang = ${lang}
         order by v.created_at, v.id`
     : [];
@@ -512,6 +512,17 @@ app.get('/games/:slug/credits', async (c) => {
 
 // Submissions and votes
 
+// Filter before applying proposal quotas so a full file only spends quota on changes.
+async function cleanBaseline(gameId: number, lang: string, ids: number[]) {
+  const rows = await db()<{ string_id: number; text: string }[]>`
+    select a.string_id, a.text from language_status ls
+    join clean_revisions cr on cr.game_id = ls.game_id and cr.lang = ls.lang and cr.revision = ls.revision - 1
+    join strings s on s.game_id = ls.game_id
+    join approved a on a.string_id = s.id and a.lang = ls.lang and a.source_hash = s.source_hash
+    where ls.game_id = ${gameId} and ls.lang = ${lang} and s.id = any(${ids})`;
+  return new Map(rows.map(r => [r.string_id, r.text]));
+}
+
 app.post('/strings/:id/variants', async (c) => {
   const user = await requireUser(c);
   const s = await stringWithGame(Number(c.req.param('id')));
@@ -522,6 +533,8 @@ app.post('/strings/:id/variants', async (c) => {
   if (check) return c.json({ issues }); // Validate without saving.
   await requireStage(user, s.id, lang, 'propose');
   if (issues.some((i) => i.level === 'error')) return c.json({ error: 'Variant failed validation', issues }, 422);
+  if ((await cleanBaseline(s.id, lang, [s.string_id])).get(s.string_id) === value)
+    fail(422, 'This text is already approved');
   // Serialize limit checks per user to avoid concurrent submissions exceeding the limit.
   const exempt = await isModerator(user, s.id, lang);
   const L = variantLimits();
@@ -531,8 +544,8 @@ app.post('/strings/:id/variants', async (c) => {
       const [n] = await sql<{ hour: number; mine: number; total: number }[]>`
         select
           (select count(*)::int from variants where author_id = ${user.id} and created_at > now() - interval '1 hour') as hour,
-          (select count(*)::int from variants where string_id = ${s.string_id} and lang = ${lang} and author_id = ${user.id}) as mine,
-          (select count(*)::int from variants where string_id = ${s.string_id} and lang = ${lang}) as total`;
+          (select count(*)::int from active_variants where string_id = ${s.string_id} and lang = ${lang} and author_id = ${user.id}) as mine,
+          (select count(*)::int from active_variants where string_id = ${s.string_id} and lang = ${lang}) as total`;
       if (L.perHour && n.hour >= L.perHour) fail(429, `Hourly limit reached (${L.perHour} variants). Try again later.`);
       if (L.perUserString && n.mine >= L.perUserString)
         fail(422, `You have reached the limit of ${L.perUserString} variants for this string. Delete one of yours or vote for an existing variant.`);
@@ -541,7 +554,7 @@ app.post('/strings/:id/variants', async (c) => {
     const [row] = await sql<{ id: number }[]>`
       insert into variants (string_id, lang, text, author_id, ai)
       values (${s.string_id}, ${lang}, ${value}, ${user.id}, ${c.req.header('x-client') === 'mcp'})
-      on conflict (string_id, lang, text) do nothing
+      on conflict (string_id, lang, text) where archived_revision is null do nothing
       returning id`;
     return row;
   });
@@ -552,17 +565,17 @@ app.post('/strings/:id/variants', async (c) => {
 app.delete('/variants/:id', async (c) => {
   const user = await requireUser(c);
   const [v] = await db()<{ id: number; author_id: number | null; game_id: number; lang: string }[]>`
-    select v.id, v.author_id, s.game_id, v.lang from variants v join strings s on s.id = v.string_id where v.id = ${Number(c.req.param('id'))}`;
+    select v.id, v.author_id, s.game_id, v.lang from active_variants v join strings s on s.id = v.string_id where v.id = ${Number(c.req.param('id'))}`;
   if (!v) fail(404, 'Variant not found');
   if (v!.author_id !== user.id && !(await isModerator(user, v!.game_id, v!.lang))) fail(403, 'You can only delete your own variants');
   await requireStage(user, v!.game_id, v!.lang, 'propose');
-  await db()`delete from variants where id = ${v!.id}`;
+  await db()`delete from active_variants where id = ${v!.id}`;
   return c.json({ ok: true });
 });
 
 async function variantScope(id: number) {
   const [v] = await db()<{ game_id: number; lang: string }[]>`
-    select s.game_id, v.lang from variants v join strings s on s.id = v.string_id where v.id = ${id}`;
+    select s.game_id, v.lang from active_variants v join strings s on s.id = v.string_id where v.id = ${id}`;
   if (!v) fail(404, 'Variant not found');
   return v!;
 }
@@ -577,15 +590,15 @@ app.post('/variants/:id/vote', async (c) => {
   const { cleared, inserted } = await db().begin(async (sql) => {
     await sql`select pg_advisory_xact_lock(${user.id})`;
     const gone = await sql<{ variant_id: number }[]>`
-      delete from votes x using variants o, variants v
+      delete from votes x using active_variants o, active_variants v
       where v.id = ${id} and o.string_id = v.string_id and o.lang = v.lang and o.id <> v.id
         and x.variant_id = o.id and x.user_id = ${user.id}
       returning x.variant_id`;
-    const res = await sql`insert into votes (variant_id, user_id) select ${id}, ${user.id} where exists (select 1 from variants where id = ${id}) on conflict do nothing`;
+    const res = await sql`insert into votes (variant_id, user_id) select ${id}, ${user.id} where exists (select 1 from active_variants where id = ${id}) on conflict do nothing`;
     return { cleared: gone.map((r) => r.variant_id).sort((a, b) => a - b), inserted: res.count };
   });
   if (!inserted) {
-    const [exists] = await db()`select 1 from variants where id = ${id}`;
+    const [exists] = await db()`select 1 from active_variants where id = ${id}`;
     if (!exists) fail(404, 'Variant not found');
   }
   return c.json({ ...(await voteCount(id, user.id)), cleared });
@@ -596,7 +609,7 @@ app.delete('/variants/:id/vote', async (c) => {
   const id = Number(c.req.param('id'));
   const vs = await variantScope(id);
   await requireStage(user, vs.game_id, vs.lang, 'vote');
-  await db()`delete from votes where variant_id = ${id} and user_id = ${user.id}`;
+  await db()`delete from votes where variant_id = ${id} and user_id = ${user.id} and exists (select 1 from active_variants where id = ${id})`;
   return c.json(await voteCount(id, user.id));
 });
 
@@ -622,7 +635,7 @@ app.post('/games/:slug/approve-ai', async (c) => {
   })[]>`
     select v.id, v.string_id, s.file, s.key, s.source, s.source_hash, v.text, f.format, f.encoding,
       count(*) over (partition by s.id) as choices
-    from strings s join variants v on v.string_id = s.id and v.lang = ${lang}
+    from strings s join active_variants v on v.string_id = s.id and v.lang = ${lang}
     left join source_files f on f.game_id = s.game_id and f.path = s.file
     where s.game_id = ${game.id} and not s.removed and v.ai
       ${b.file == null ? sql`` : sql`and s.file = ${b.file}`}
@@ -647,7 +660,7 @@ app.post('/games/:slug/approve-ai', async (c) => {
   if (!b.dryRun && ids.length) {
     const res = await sql`insert into approved (string_id, lang, text, variant_id, source_hash, moderator_id)
       select s.id, v.lang, v.text, v.id, s.source_hash, ${user.id}
-      from variants v join strings s on s.id = v.string_id
+      from active_variants v join strings s on s.id = v.string_id
       join unnest(${ids}::bigint[], ${hashes}::text[]) checked(id, hash) on checked.id = v.id and checked.hash = s.source_hash
       where v.ai and v.lang = ${lang} and s.game_id = ${game.id} and not s.removed
       on conflict (string_id, lang) do nothing`;
@@ -669,7 +682,7 @@ app.post('/strings/:id/approve', async (c) => {
   let vid: number | null = null;
   if (variantId) {
     const [v] = await db()<{ id: number; text: string }[]>`
-      select id, text from variants where id = ${variantId} and string_id = ${s.string_id} and lang = ${lang}`;
+      select id, text from active_variants where id = ${variantId} and string_id = ${s.string_id} and lang = ${lang}`;
     if (!v) fail(404, 'Variant not found');
     value = v!.text;
     vid = v!.id;
@@ -1449,7 +1462,13 @@ app.post('/games/:slug/translation', async (c) => {
   const byPath = new Map(sources.map((f) => [f.path, f]));
   const warnings: typeof rejected = [];
   const ok: typeof rows = [];
+  const baseline = await cleanBaseline(game.id, lang, rows.map(r => r.string_id));
+  let matching = 0;
   for (const r of rows) {
+    if (baseline.get(r.string_id) === r.text) {
+      matching++;
+      continue;
+    }
     const issues = (await checkText({ ...game, key: r.key, source: r.source, file: r.file }, lang, r.text, byPath.get(r.file))).filter((i) => i.level === 'error');
     if (community && byPath.get(r.file)?.format === 'rimworld' && r.text.length <= 10000) {
       // Upstream grammar rules and lookup expressions can differ from English.
@@ -1470,7 +1489,7 @@ app.post('/games/:slug/translation', async (c) => {
       const [h] = await sql<{ hour: number }[]>`select count(*)::int as hour from variants where author_id = ${user.id} and created_at > now() - interval '1 hour'`;
       const counts = await sql<{ string_id: number; mine: number; total: number }[]>`
         select string_id, count(*) filter (where author_id = ${user.id})::int as mine, count(*)::int as total
-        from variants where lang = ${lang} and string_id = any(${ids}) group by string_id`;
+        from active_variants where lang = ${lang} and string_id = any(${ids}) group by string_id`;
       const byId = new Map(counts.map((r) => [r.string_id, r]));
       const allowed = list.filter((r) => {
         const n = byId.get(r.string_id);
@@ -1483,10 +1502,10 @@ app.post('/games/:slug/translation', async (c) => {
     let proposed = 0;
     for (let i = 0; i < list.length; i += 1000) {
       const batch = list.slice(i, i + 1000).map((r) => ({ string_id: r.string_id, lang, text: r.text, author_id: community ? null : user.id, ai }));
-      const ins = await sql`insert into variants ${sql(batch, 'string_id', 'lang', 'text', 'author_id', 'ai')} on conflict (string_id, lang, text) do nothing`;
+      const ins = await sql`insert into variants ${sql(batch, 'string_id', 'lang', 'text', 'author_id', 'ai')} on conflict (string_id, lang, text) where archived_revision is null do nothing`;
       proposed += ins.count;
     }
-    return { proposed, duplicates: list.length - proposed, limited };
+    return { proposed, duplicates: matching + list.length - proposed, limited };
   });
   return c.json({ ...res, ...(warnings.length ? { warnings: warnings.length, warningSample: warnings.slice(0, 5) } : {}), rejected: rejected.length, rejectedSample: rejected.slice(0, 20), unknown, unchanged, errors });
 });
@@ -1545,10 +1564,10 @@ async function createBan(by: User, gameId: number | null, b: { login?: string; r
     if (b.purge) {
       const scope = gameId === null ? tx`true` : tx`s.game_id = ${gameId}`;
       const votes = await tx`
-        delete from votes x using variants v, strings s
+        delete from votes x using active_variants v, strings s
         where x.variant_id = v.id and v.string_id = s.id and x.user_id = ${target!.id} and ${scope}`;
       const vars = await tx`
-        delete from variants v using strings s
+        delete from active_variants v using strings s
         where v.string_id = s.id and v.author_id = ${target!.id} and ${scope}
           and not exists (select 1 from approved a where a.variant_id = v.id)`;
       purged.votes = votes.count;
@@ -1815,14 +1834,15 @@ app.post('/games/:slug/status', async (c) => {
 async function revisionScope(c: Context, undo = false) {
   const user = await requireUser(c);
   const g = await gameBySlug(c.req.param('slug')!);
-  const b = await body<{ lang: string; stage?: string }>(c);
+  const b = await body<{ lang: string; stage?: string; clean?: boolean }>(c);
   const lang = checkLang(g, b.lang);
   if (!(await isModerator(user, g.id, lang))) fail(403, 'Only moderators of this language can start a revision');
   await requireNotBanned(user, g.id);
   // Start the revision in the open stage.
   if (b.stage != null && !(undo ? STATUSES : ['open', 'review']).includes(String(b.stage) as Status))
     fail(400, 'Choose open or review for the new revision');
-  return { user, g, lang, stage: (b.stage ?? null) as Status | null };
+  if (b.clean !== undefined && typeof b.clean !== 'boolean') fail(400, 'clean must be a boolean');
+  return { user, g, lang, clean: b.clean === true, stage: (b.stage ?? null) as Status | null };
 }
 
 /**
@@ -1831,32 +1851,41 @@ async function revisionScope(c: Context, undo = false) {
  * Increment the revision number and apply the requested stage if supplied.
  */
 app.post('/games/:slug/revision', async (c) => {
-  const { user, g, lang, stage } = await revisionScope(c);
+  const { user, g, lang, stage, clean } = await revisionScope(c);
   const current = await langStatus(g.id, lang);
   if (current === 'done' && !stage) fail(422, 'This translation is locked. Choose review or open for the new revision.');
   const result = await db().begin(async (tx) => {
     await tx`insert into language_status (game_id, lang, status, updated_by) values (${g.id}, ${lang}, ${current}, ${user.id}) on conflict do nothing`;
     const [ls] = await tx<{ revision: number; status: Status }[]>`
       select revision, status from language_status where game_id = ${g.id} and lang = ${lang} for update`;
-    // Create variants for direct approvals and retain moderator attribution.
-    await tx`
+    // Only the traditional mode promotes direct approvals to proposals.
+    if (!clean) await tx`
       insert into variants (string_id, lang, text, author_id, ai)
-      select a.string_id, a.lang, a.text, a.moderator_id, false
+      select a.string_id, a.lang, a.text, case when v.id is null then a.moderator_id else v.author_id end, coalesce(v.ai, false)
       from approved a join strings s on s.id = a.string_id
-      where s.game_id = ${g.id} and a.lang = ${lang} and a.variant_id is null
-      on conflict (string_id, lang, text) do nothing`;
+      left join variants v on v.id = a.variant_id
+      where s.game_id = ${g.id} and a.lang = ${lang} and (a.variant_id is null or v.archived_revision is not null)
+      on conflict (string_id, lang, text) where archived_revision is null do nothing`;
     const archived = await tx`
       insert into approved_history (game_id, lang, revision, string_id, text, variant_id, source_hash, moderator_id, approved_at)
       select ${g.id}, a.lang, ${ls.revision}, a.string_id, a.text,
-        coalesce(a.variant_id, (select v.id from variants v where v.string_id = a.string_id and v.lang = a.lang and v.text = a.text)),
+        case when ${clean} then a.variant_id else coalesce(a.variant_id,
+          (select v.id from active_variants v where v.string_id = a.string_id and v.lang = a.lang and v.text = a.text)) end,
         a.source_hash, a.moderator_id, a.approved_at
       from approved a join strings s on s.id = a.string_id
       where s.game_id = ${g.id} and a.lang = ${lang}`;
-    await tx`delete from approved a using strings s where s.id = a.string_id and s.game_id = ${g.id} and a.lang = ${lang}`;
+    let archivedVariants = 0;
+    if (clean) {
+      await tx`insert into clean_revisions (game_id, lang, revision) values (${g.id}, ${lang}, ${ls.revision})`;
+      const moved = await tx`update variants v set archived_revision = ${ls.revision}
+        from strings s where s.id = v.string_id and s.game_id = ${g.id}
+          and v.lang = ${lang} and v.archived_revision is null`;
+      archivedVariants = moved.count;
+    } else await tx`delete from approved a using strings s where s.id = a.string_id and s.game_id = ${g.id} and a.lang = ${lang}`;
     const [next] = await tx<{ revision: number; status: Status }[]>`
       update language_status set revision = revision + 1, status = ${stage ?? ls.status}, updated_by = ${user.id}, updated_at = now()
       where game_id = ${g.id} and lang = ${lang} returning revision, status`;
-    return { revision: next.revision, archived: archived.count, stage: next.status, previousStage: ls.status };
+    return { revision: next.revision, archived: archived.count, stage: next.status, previousStage: ls.status, ...(clean ? { clean, archivedVariants } : {}) };
   });
   return c.json(result);
 });
@@ -1868,10 +1897,26 @@ app.post('/games/:slug/revision/undo', async (c) => {
     const [ls] = await tx<{ revision: number; status: Status }[]>`
       select revision, status from language_status where game_id = ${g.id} and lang = ${lang} for update`;
     if (!ls || ls.revision <= 1) fail(409, 'The first revision cannot be undone');
+    const prev = ls.revision - 1;
+    const clean = await tx`delete from clean_revisions where game_id = ${g.id} and lang = ${lang} and revision = ${prev} returning revision`;
+    if (clean.length) {
+      const changes = await tx`
+        with baseline as (select string_id, text, variant_id, source_hash, moderator_id, approved_at
+          from approved_history where game_id = ${g.id} and lang = ${lang} and revision = ${prev}),
+        current_rows as (select a.* from approved a join strings s on s.id = a.string_id
+          where s.game_id = ${g.id} and a.lang = ${lang})
+        select 1 from baseline b full join current_rows a using (string_id)
+        where (a.string_id,a.text,a.variant_id,a.source_hash,a.moderator_id,a.approved_at)
+          is distinct from (b.string_id,b.text,b.variant_id,b.source_hash,b.moderator_id,b.approved_at)
+        union all select 1 from active_variants v join strings s on s.id = v.string_id
+          where s.game_id = ${g.id} and v.lang = ${lang} limit 1`;
+      if (changes.length) fail(409, 'Cannot undo a clean revision after new contributions or approval changes');
+      await tx`update variants v set archived_revision = null from strings s where s.id = v.string_id
+        and s.game_id = ${g.id} and v.lang = ${lang} and v.archived_revision = ${prev}`;
+    }
     const [{ n }] = await tx<{ n: number }[]>`
       select count(*)::int as n from approved a join strings s on s.id = a.string_id where s.game_id = ${g.id} and a.lang = ${lang}`;
-    if (n) fail(409, `Revision ${ls.revision} has ${n} approved strings. Undo would discard them.`);
-    const prev = ls.revision - 1;
+    if (!clean.length && n) fail(409, `Revision ${ls.revision} has ${n} approved strings. Undo would discard them.`);
     const restored = await tx`
       insert into approved (string_id, lang, text, variant_id, source_hash, moderator_id, approved_at)
       select string_id, lang, text, variant_id, source_hash, moderator_id, coalesce(approved_at, now())
@@ -1881,7 +1926,7 @@ app.post('/games/:slug/revision/undo', async (c) => {
     const [next] = await tx<{ revision: number; status: Status }[]>`
       update language_status set revision = ${prev}, status = ${stage ?? ls.status}, updated_by = ${user.id}, updated_at = now()
       where game_id = ${g.id} and lang = ${lang} returning revision, status`;
-    return { revision: next.revision, restored: restored.count, stage: next.status };
+    return { revision: next.revision, restored: clean.length ? n : restored.count, stage: next.status };
   });
   return c.json(result);
 });

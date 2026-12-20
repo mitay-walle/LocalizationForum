@@ -108,4 +108,39 @@ describe.skipIf(!url)('translation revisions', async () => {
     const s = await strings();
     expect(s.a.approved_text).toBe('А');
   });
+
+  it('archives proposals and votes while keeping the export baseline and protecting new work', async () => {
+    const opts = { lang: 'ru', stage: 'open', clean: true };
+    const start = await strings();
+    const id = start.a.variants[0].id;
+    expect((await rev('mod', { ...opts, clean: 'false' })).status).toBe(400);
+    expect((await rev('mod', opts)).json).toMatchObject({ archived: 1, archivedVariants: 2, clean: true });
+    expect((await strings()).a).toMatchObject({ approved_text: 'А', variants: [] });
+    expect((await strings('uk')).a.approved_text).toBe('А-uk');
+    expect((await undo('mod', { lang: 'ru' })).status).toBe(200);
+    expect((await strings()).a.variants[0].id).toBe(id);
+    await call('alice', 'POST', `/variants/${id}/vote`);
+    const old = await call('alice', 'POST', `/strings/${start.a.id}/variants`, { lang: 'ru', text: 'Alt' });
+    expect(old.status).toBe(201);
+    expect((await rev('mod', opts)).json.archivedVariants).toBe(3);
+    expect((await call(null, 'GET', '/games/rv/strings?lang=ru&filter=voting')).json.total).toBe(0);
+    const exp = (await call(null, 'GET', '/games/rv/export?lang=ru')).json;
+    expect(JSON.parse(exp.files[0].content).a).toBe('А');
+    expect((await call('alice', 'DELETE', `/variants/${id}`)).status).toBe(404);
+    expect((await call('alice', 'DELETE', `/variants/${id}/vote`)).status).toBe(404);
+    expect((await call('mod', 'POST', `/strings/${start.a.id}/approve`, { lang: 'ru', variantId: id })).status).toBe(404);
+    expect((await call('alice', 'POST', `/strings/${start.a.id}/variants`, { lang: 'ru', text: 'А' })).status).toBe(422);
+    const repeated = await call('alice', 'POST', '/games/rv/translation', {
+      lang: 'ru', mode: 'propose', files: [{ path: 'en.json', content: JSON.stringify({ a: 'А', c: 'New' }) }],
+    });
+    expect(repeated.json).toMatchObject({ proposed: 1, duplicates: 1 });
+    const fresh = await call('alice', 'POST', `/strings/${start.a.id}/variants`, { lang: 'ru', text: 'Alt' });
+    expect(fresh.status).toBe(201);
+    expect(fresh.json.id).not.toBe(old.json.id);
+    await call('alice', 'POST', `/variants/${fresh.json.id}/vote`);
+    expect((await strings()).a.variants).toMatchObject([{ id: fresh.json.id, votes: 1 }]);
+    expect(await db()`select u.login from votes x join variants v on v.id = x.variant_id
+      join users u on u.id = v.author_id where v.id = ${id} and v.archived_revision = 2`).toMatchObject([{ login: 'alice' }]);
+    expect((await undo('mod', { lang: 'ru' })).status).toBe(409);
+  });
 });
