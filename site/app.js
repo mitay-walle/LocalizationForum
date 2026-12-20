@@ -1,3 +1,4 @@
+import { selectionLink, highlightSelection } from './selection-link.js';
 import { fileParts, fileTree } from './file-tree.js';
 import { brandPath } from './brands.js';
 import { progress } from './progress.js';
@@ -936,12 +937,13 @@ async function renderGame(slug, lang, q) {
   if (ban || snapshot.on) can.propose = can.vote = can.approve = false; // Read-only snapshot or ban
   installFonts(game.rich_text, assetPath(slug));
   const originals = game.source_languages || [game.source_lang];
-  const preferred = store.get('source:' + slug);
+  const preferred = line && q.has('span') && originals.includes(q.get('source')) ? q.get('source') : store.get('source:' + slug);
   const original = originals.includes(preferred) ? preferred : game.source_lang;
   params.page = data.page;
   state = { slug, lang, game, original, linkedFile: data.strings.find(s => s.id === line)?.file, modes: new Map(), data, params, files: files.files, stage, can, ban, canManage };
   for (const row of data.strings) {
-    state.modes.set(row.id, store.get('text-mode:' + slug + ':' + row.id) || 'preview');
+    const shared = row.id === line && q.has('span') && ['preview', 'markup', 'breaks'].includes(q.get('mode'));
+    state.modes.set(row.id, shared ? q.get('mode') : store.get('text-mode:' + slug + ':' + row.id) || 'preview');
   }
   const st = stats.find((s) => s.lang === lang) || { approved: 0, stale: 0, voting: 0, total: 0 };
   state.st = st;
@@ -997,10 +999,12 @@ async function renderGame(slug, lang, q) {
   if (qs.has('line')) {
     const card = view.querySelector(`[data-string="${line}"]`);
     const variant = Number(q.get('variant'));
-    const item = card?.querySelector(`[data-share-variant="${variant}"]`);
-    if (!card || (variant && !item)) toast(t('str.linkMissing'));
+    const approved = q.get('approved') === '1';
+    const item = card?.querySelector(approved ? '.approved' : `[data-share-variant="${variant}"]`);
+    if (!card || ((variant || approved) && !item)) toast(t('str.linkMissing'));
     const target = item || card;
-    if (target) {
+    const text = variant || approved ? item?.querySelector('.atext, .vtext') : card?.querySelector('[data-source-text]');
+    if (target && !(q.has('span') && highlightSelection(text, q.get('span')))) {
       target.scrollIntoView({ block: 'center' });
       target.classList.add('link-focus');
       setTimeout(() => target.classList.remove('link-focus'), 3000);
@@ -1268,9 +1272,9 @@ function renderString(s) {
     }
     return esc(t('str.anon'));
   };
-  const share = variant => {
-    const url = new URL(href(state.slug, state.lang, { line: String(s.id), variant: variant ? String(variant) : null }), location.href);
-    return icon(t(variant ? 'str.linkVariant' : 'str.linkLine'), 'M10 14l4-4M7 11l-2 2a4 4 0 0 0 6 6l2-2M11 7l2-2a4 4 0 0 1 6 6l-2 2',
+  const share = (variant, approved = false) => {
+    const url = new URL(href(state.slug, state.lang, { line: String(s.id), variant: variant ? String(variant) : null, approved: approved ? '1' : null }), location.href);
+    return icon(t(variant || approved ? 'str.linkVariant' : 'str.linkLine'), 'M10 14l4-4M7 11l-2 2a4 4 0 0 0 6 6l2-2M11 7l2-2a4 4 0 0 1 6 6l-2 2',
       `type="button" data-copy="${esc(url.href)}"`, 'button');
   };
   const chosenVariant = s.stale ? null : s.variants.find((v) => v.id === s.approved_variant);
@@ -1282,6 +1286,7 @@ function renderString(s) {
           <div class="atext" tabindex="0">${format(s.approved_text)}</div>
         </div>
         <div class="vactions">
+          ${chosenVariant ? '' : share(null, true)}
           ${icon(statusTip, s.stale ? 'M12 3 2 21h20L12 3M12 9v5m0 3v.1' : 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7', 'role="img" tabindex="0"', 'span')}
           ${mod ? icon(t('str.unapprove'), 'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2', `type="button" data-act="unapprove" data-id="${s.id}"`, 'button') : ''}
         </div>
@@ -2850,11 +2855,18 @@ async function renderTokens() {
   });
 }
 
+// Preserve the selection when the user clicks the adjacent link icon.
+view.addEventListener('mousedown', e => {
+  if (e.button === 0 && e.target.closest('.str [data-copy]') && !window.getSelection()?.isCollapsed) e.preventDefault();
+});
+
 document.addEventListener('click', async (e) => {
   const copy = e.target.closest('[data-copy]');
   if (copy) {
     try {
-      await navigator.clipboard.writeText(copy.dataset.copy);
+      const card = copy.closest('[data-string]');
+      const url = card ? selectionLink(copy, state.modes.get(Number(card.dataset.string)) || 'preview') : copy.dataset.copy;
+      await navigator.clipboard.writeText(url);
       toast(t('copy.done'));
     } catch {
       toast(t('copy.failed'));

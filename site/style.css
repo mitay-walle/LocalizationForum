@@ -757,3 +757,4 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .orig-act [data-orig-del]:hover { color: var(--bad); }
 @media (max-width: 900px) { .orig-table .orig-fmt, .orig-table .orig-enc { display: none; } }
 @media (max-width: 500px) { .orig-table .num { display: none; } }
+.str ::highlight(shared-text) { background-color: #ffe28a; color: #17211c; text-shadow: none; }
