@@ -1,8 +1,8 @@
 import { t } from './i18n.js';
-import { zzRules } from './rich.js';
+import { zzRules, sampleId } from './rich.js';
 
 export function glossaryTabs(box, rich) {
-  const tabs = [...box.querySelectorAll('[role=tab]')];
+  const tabs = [...box.querySelector('.gl-tabs').querySelectorAll('[role=tab]')];
   function select(index) {
     tabs.forEach((tab, i) => {
       tab.setAttribute('aria-selected', String(i === index));
@@ -35,8 +35,12 @@ export function richPanel(editable) {
     <section>
       <h2>${t('gl.examples')}</h2>
       <p class="muted">${t('gl.try')}</p>
+      <div class="gl-tabs" role="tablist" aria-label="${t('gl.examples')}">
+        ${['fonts','sprites','breaks'].map(kind => `<button role="tab" data-kind="${kind}" id="rules-${kind}" aria-controls="rule-list">${t('gl.' + kind)}</button>`).join('')}
+      </div>
+      <div role="tabpanel" id="rule-list">
       <input type="search" data-rule-search placeholder="${t('gl.ruleSearch')}" aria-label="${t('gl.ruleSearch')}">
-      <div data-examples></div>
+      <div data-examples></div></div>
       ${editable ? `<div class="actions">
         <button class="btn small" data-add="style">+ ${t('gl.style')}</button>
         <button class="btn small" data-add="icon">+ ${t('gl.icon')}</button>
@@ -71,7 +75,7 @@ export function richPanel(editable) {
   </div>`;
 }
 
-export function setupExamples(panel, render, esc) {
+export function setupExamples(panel, render, esc, image) {
   const get = selector => panel.querySelector(selector);
   const editor = get('[data-json]');
   const fields = get('[data-fields]');
@@ -80,6 +84,24 @@ export function setupExamples(panel, render, esc) {
   search.oninput = () => { draw(); examples.scrollTop = 0; };
   const sample = get('[data-sample]'), key = get('[data-key]'), out = get('output');
   let rules = [], index = 0;
+  const tabs = [...panel.querySelectorAll('[data-kind]')];
+  let category = 'fonts';
+  const kind = r => r.open !== undefined ? 'fonts' : r.break ? 'breaks' : 'sprites';
+  tabs.forEach((tab, i) => {
+    tab.onclick = () => {
+      category = tab.dataset.kind;
+      search.value = '';
+      select(rules.findIndex(r => kind(r) === category));
+      examples.scrollTop = 0;
+    };
+    tab.onkeydown = e => {
+      const next = { ArrowRight: (i+1)%3, ArrowLeft: (i+2)%3, Home: 0, End: 2 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
+    };
+  });
   const example = rule => {
     const text = t('gl.exampleWord');
     if (rule.open) return rule.open + text + rule.close;
@@ -91,18 +113,30 @@ export function setupExamples(panel, render, esc) {
   function draw() {
     if (editor && document.activeElement !== editor) editor.value = JSON.stringify(rules, null, 2);
     const query = search.value.toLowerCase().trim();
-    examples.innerHTML = rules.map((rule, i) => {
+    for (const tab of tabs) {
+      const active = tab.dataset.kind === category;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      if (active) get('#rule-list').setAttribute('aria-labelledby', tab.id);
+    }
+    const fonts = category === 'fonts';
+    examples.classList.toggle('font-rows', fonts);
+    const rows = rules.map((rule, i) => {
+      if (kind(rule) !== category) return '';
       if (query && ![rule.prefix, rule.open, rule.token, rule.styleName, rule.font, rule.sprite].some(v => String(v || '').toLowerCase().includes(query))) return '';
       const text = example(rule);
       return `<button class="rich-example" aria-pressed="${index === i}" data-example="${i}">
         <span><code>${esc(text)}</code><small>${esc(rule.prefix || '*')} · ${esc(rule.sprite || rule.styleName || rule.font || t(rule.break ? 'gl.newline' : 'gl.style'))}</small></span>
-        <span>${render(text, rule.prefix || '', rules)}</span></button>`;
+        <span>${render(text, rule.prefix || '', rules)}</span>${fonts ? '<span>' + (image(rule) || '—') + '</span>' : ''}</button>`;
     }).join('') || `<p class="muted">${t('gl.noRules')}</p>`;
+    const header = fonts ? `<div class="rich-example sample-header"><span>${t('str.markup')}</span><span>${t('gl.forum')}</span><span>${t('gl.gamePreview')}</span></div>` : '';
+    examples.innerHTML = header + rows;
     preview();
   }
   function select(i, fill = true) {
     index = i;
     const rule = rules[i];
+    if (rule) category = kind(rule);
     if (fill) {
       key.value = (rule?.prefix || '') + 'example';
       sample.value = rule ? example(rule) : t('gl.exampleWord');
@@ -122,7 +156,7 @@ export function setupExamples(panel, render, esc) {
         <div class="actions">${check('bold', t('gl.bold'))}${check('italic', t('gl.italic'))}</div>`
         : input('token', t('gl.tag')) + (rule.break ? '' : input('sprite', t('gl.icon') + ' · PNG'))}
       <button class="link" data-remove>${t('gl.removeRule')}</button>`;
-    get('[data-remove]').onclick = () => { rules.splice(index, 1); select(Math.max(0, index - 1)); };
+    get('[data-remove]').onclick = () => { rules.splice(index, 1); select(rules.findIndex(r => kind(r) === category)); };
   }
   examples.onclick = e => {
     const button = e.target.closest('[data-example]');
@@ -149,7 +183,7 @@ export function setupExamples(panel, render, esc) {
         if (!Array.isArray(next) || next.length > 512 || next.some(r => !r || typeof (r.open || r.token) !== 'string' ||
           !(r.open || r.token) || (r.open && (typeof r.close !== 'string' || !r.close)))) throw Error();
         rules = next;
-        select(Math.min(index, Math.max(0, rules.length - 1)), false);
+        select(Math.min(Math.max(0, index), Math.max(0, rules.length - 1)), false);
       } catch {
         fields.innerHTML = examples.innerHTML = '';
         out.textContent = t('gl.invalidRules');
@@ -195,7 +229,7 @@ export function renderAssets(panel, config, base, esc, render) {
     group.querySelector('summary span').textContent = '(' + list.length + ')';
     group.querySelector('ul').innerHTML = list.map(name => {
       const rule = group === fonts && styles.get(name);
-      const image = rule ? assets[name + '.sample.png'] || assets[rule.font + '.png'] : assets[name];
+      const image = rule ? sampleId(assets, rule) : assets[name];
       const sample = image ? `<img loading="lazy" src="${esc(base + image)}" alt="${esc(name)}">` : '';
       const word = rule ? `<span>${render(rule)}</span>` : '';
       return `<li><button type="button" data-asset="${esc(name)}"><b>${esc(name)}</b>${word}${sample}</button></li>`;

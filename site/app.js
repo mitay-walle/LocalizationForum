@@ -1,6 +1,7 @@
 import { selectedSource, setupTooltips, termRanges } from './source-view.js';
 import { glossaryTabs, richPanel, setupExamples, renderAssets } from './rich-panel.js';
-import { richParts, installFonts } from './rich.js';
+import { draftTools, setupDrafts } from './draft.js';
+import { richParts, installFonts, sampleId, lineMarker } from './rich.js';
 import { packGlossary, unpackGlossary } from './glossary-package.js';
 import { makeZip, spriteFiles, matchSprites } from './zip.js';
 // LocalizationForum — клиент. Без сборки: обычный ES-модуль.
@@ -403,21 +404,33 @@ function assetPath(slug) {
   return API + '/games/' + encodeURIComponent(slug) + '/rich-text/';
 }
 
-function renderRich(value, key, config, slug, markup = false, plain = esc) {
+function gameImage(rule, config, slug) {
+  const id = sampleId(config?.assets, rule);
+  return id ? `<img class="game-sample" loading="lazy" src="${esc(assetPath(slug) + id)}" alt="${esc(rule.sprite || rule.styleName || rule.font)}">` : '';
+}
+
+function ruleLabel(rule) {
+  return `<code>${esc(rule.token || rule.open + '…' + rule.close)}</code> ${esc(rule.sprite || rule.styleName || rule.font || (rule.break ? t('gl.newline') : ''))}`;
+}
+
+function renderRich(value, key, config, slug, display = 'preview', plain = esc, mode = 'card') {
   if (!config?.rules?.length) return plain(value);
-  const parts = richParts(value, key, config.rules);
+  const breaksOnly = display === 'breaks';
+  const parts = richParts(value, key, breaksOnly && mode === 'edit' ? config.rules.filter(r => r.break) : config.rules);
   if (!parts.some(p => p.rule)) return plain(value);
   return parts.map(({ text, rule, end, marker }) => {
-    if (markup && marker) {
+    const tip = rule && mode !== 'sample' ? ` data-rich-tip="${config.rules.indexOf(rule)}"${mode === 'card' ? ' tabindex="0"' : ''}` : '';
+    if ((display === 'markup' || (breaksOnly && !rule?.break)) && marker) {
       const kind = rule?.sprite ? 'sprite' : rule?.break ? 'break' : 'style';
-      return `<span class="rt-token rt-${kind}">${esc(marker)}</span>`;
+      const token = `<span class="rt-token rt-${kind}">${esc(marker)}</span>`;
+      return end ? token + '</span>' : '<span' + tip + '>' + token + (rule.open ? '' : '</span>');
     }
     if (end) return '</span>';
     if (!rule) return plain(text);
-    if (rule.break) return '<br>';
+    if (rule.break) return mode === 'edit' ? '<br' + tip + '>' : '<br>';
     if (rule.sprite) {
       const id = config.assets?.[rule.sprite];
-      return id ? '<img class="rich-icon" loading="lazy" src="' + esc(assetPath(slug) + id) + '" alt="' + esc(rule.token) + '" title="' + esc(rule.token) + '">' : esc(rule.token);
+      return id ? '<img class="rich-icon" loading="lazy" src="' + esc(assetPath(slug) + id) + '" alt="' + esc(rule.token) + '"' + tip + '>' : esc(rule.token);
     }
     const styles = [];
     if (rule.color && /^#[a-f0-9]{6}$/i.test(rule.color)) styles.push('color:' + rule.color);
@@ -430,7 +443,7 @@ function renderRich(value, key, config, slug, markup = false, plain = esc) {
     if (rule.size && Number.isFinite(rule.size)) styles.push('font-size:' + Math.min(3, Math.max(.5,rule.size)) + 'rem');
     if (config.assets?.[rule.font]) styles.push('font-family:game-' + config.assets[rule.font]);
     else if (['serif','sans-serif','monospace','system-ui'].includes(rule.font)) styles.push('font-family:' + rule.font);
-    return '<span style="' + esc(styles.join(';')) + '">';
+    return '<span' + tip + ' style="' + esc(styles.join(';')) + '">';
   }).join('');
 }
 
@@ -441,7 +454,8 @@ function richEditor(panel, game, slug, splitBatches) {
   const save = panel.querySelector('[data-rich-save]');
   const url = '/games/' + encodeURIComponent(slug) + '/rich-text';
   const display = setupExamples(panel, (text, key, rules) =>
-    renderRich(text, key, { ...game.rich_text, rules }, slug, false), esc);
+    renderRich(text, key, { ...game.rich_text, rules }, slug, 'preview', esc, 'sample'), esc,
+    rule => gameImage(rule, game.rich_text, slug));
   function refresh() {
     installFonts(game.rich_text, assetPath(slug));
     display(game.rich_text?.rules);
@@ -449,7 +463,7 @@ function richEditor(panel, game, slug, splitBatches) {
     for (const picker of pickers) picker.value = '';
     status.textContent = '';
     renderAssets(panel, game.rich_text || {}, assetPath(slug), esc, rule =>
-      renderRich(rule.open + t('gl.exampleWord') + ' · Amy 123' + rule.close, rule.prefix || '', game.rich_text, slug));
+      renderRich(rule.open + t('gl.exampleWord') + ' · Amy 123' + rule.close, rule.prefix || '', game.rich_text, slug, 'preview', esc, 'sample'));
   }
   refresh();
   if (!editor) return;
@@ -810,9 +824,9 @@ async function renderGame(slug, lang, q) {
   const originals = game.source_languages || [game.source_lang];
   const preferred = store.get('source:' + slug);
   const original = originals.includes(preferred) ? preferred : game.source_lang;
-  state = { slug, lang, game, original, markup: new Set(), data, params, files: files.files, stage, can, ban, canManage };
+  state = { slug, lang, game, original, modes: new Map(), data, params, files: files.files, stage, can, ban, canManage };
   for (const row of data.strings) {
-    if (store.get('text-mode:' + slug + ':' + row.id) === 'markup') state.markup.add(row.id);
+    state.modes.set(row.id, store.get('text-mode:' + slug + ':' + row.id) || 'preview');
   }
   const st = stats.find((s) => s.lang === lang) || { approved: 0, stale: 0, voting: 0, total: 0 };
   state.st = st;
@@ -952,13 +966,24 @@ function renderOriginal(row) {
     }
     return html + esc(text.slice(cursor));
   };
-  return `<div class="source" lang="${esc(code)}">${fallback}${renderRich(value, row.key, state.game.rich_text, state.slug, state.markup.has(row.id), annotate)}</div>`;
+  return `<div class="source" lang="${esc(code)}">${fallback}${renderRich(value, row.key, state.game.rich_text, state.slug, state.modes.get(row.id), annotate)}</div>`;
 }
 
 const hideGlossaryTip = setupTooltips(view, el => {
   const row = state.data.strings.find(s => s.id == el.closest('[data-string]').dataset.string);
   if (el.hasAttribute('data-string-key')) return row ? `<code>${esc(row.key)}</code><br><small>${esc(row.file)}</small>` : '';
-  return el.dataset.hit.split(',').map(i => row?.glossary?.[i]).filter(Boolean).map(e => {
+  const target = el.closest('[data-rich-tip]');
+  const rule = target && state.game.rich_text.rules[target.dataset.richTip];
+  let info = '';
+  if (rule) {
+    const params = ['color','outline','size','spacing'].filter(k => rule[k] != null)
+      .map(k => t('gl.' + k) + ' ' + esc(rule[k]));
+    if (rule.bold) params.push(t('gl.bold'));
+    if (rule.italic) params.push(t('gl.italic'));
+    info = `<div>${ruleLabel(rule)}<br><small>${params.join(' · ')}</small>${gameImage(rule, state.game.rich_text, state.slug)}</div>`;
+  }
+  if (!el.dataset.hit) return info;
+  return info + el.dataset.hit.split(',').map(i => row?.glossary?.[i]).filter(Boolean).map(e => {
     const sprite = e.sprite_id ? `<img alt="" src="${esc(API)}/games/${encodeURIComponent(state.slug)}/glossary/sprites/${encodeURIComponent(e.sprite_id)}">` : '';
     return `<div>${sprite}<b>${esc(e.term)}</b> → <b>${esc(e.translation)}</b> <small>${esc(e.lang)}</small>
       ${e.description ? `<p lang="${esc(e.lang)}">${esc(e.description)}</p>` : ''}
@@ -979,22 +1004,28 @@ document.addEventListener('visibilitychange', async () => {
     if (page !== state || JSON.stringify(rich_text) === JSON.stringify(page.game.rich_text)) return;
     page.game.rich_text = rich_text;
     installFonts(rich_text, assetPath(page.slug));
-    for (const row of page.data.strings) updateTextMode(row);
+    for (const row of page.data.strings) updateTextMode(row, true);
   } catch { /* Offline: keep the current page. */ }
 });
 
-function updateTextMode(row) {
+function updateTextMode(row, refreshEditor = false) {
   const card = view.querySelector(`[data-string="${row.id}"]`);
   if (!card) return;
   hideGlossaryTip();
   const next = document.createElement('template');
   next.innerHTML = renderString(row);
-  for (const selector of ['.text-mode', '.source', '.atext', '.vtext', '.draft-tools']) {
+  for (const selector of ['.text-mode', '.source', '.atext', '.vtext']) {
     const updated = next.content.querySelectorAll(selector);
     card.querySelectorAll(selector).forEach((el, i) => { if (updated[i]) el.replaceWith(updated[i]); });
   }
-  const draft = card.querySelector('.rich-draft');
-  if (draft) draft.innerHTML = renderRich(card.querySelector('textarea').value, row.key, state.game.rich_text, state.slug, state.markup.has(row.id));
+  if (refreshEditor && card.querySelector('.draft-tools')) {
+    const ta = card.querySelector('textarea');
+    const edit = card.querySelector('[data-edit][aria-pressed=true]')?.dataset.edit || 'preview';
+    card.querySelector('.draft-tools').replaceWith(next.content.querySelector('.draft-tools'));
+    ta.hidden = !!card.querySelector('.rich-draft');
+    if (edit !== 'preview' && ta.hidden) card.querySelector('[data-edit=' + edit + ']').click();
+    else ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 }
 
 view.addEventListener('click', event => {
@@ -1003,16 +1034,15 @@ view.addEventListener('click', event => {
   const card = button.closest('[data-string]');
   const row = state.data.strings.find(s => s.id == card.dataset.string);
   const mode = button.dataset.mode;
-  if (mode === 'markup') state.markup.add(row.id);
-  else state.markup.delete(row.id);
-  store.set('text-mode:' + state.slug + ':' + row.id, mode === 'markup' ? mode : null);
+  state.modes.set(row.id, mode);
+  store.set('text-mode:' + state.slug + ':' + row.id, mode === 'preview' ? null : mode);
   updateTextMode(row);
   card.querySelector(`[data-mode="${mode}"]`).focus({ preventScroll: true });
 });
 
 function renderString(s) {
-  const markup = state.markup.has(s.id);
-  const format = value => renderRich(value, s.key, state.game.rich_text, state.slug, markup);
+  const mode = state.modes.get(s.id) || 'preview';
+  const format = value => renderRich(value, s.key, state.game.rich_text, state.slug, mode);
   const tags = (state.game.rich_text?.rules || []).filter(r => s.key.startsWith(r.prefix || ''));
   const mod = state.data.canModerate && state.can.approve;
   const { propose: canPropose, vote: canVote } = state.can;
@@ -1033,22 +1063,25 @@ function renderString(s) {
     .map((v) => {
       const canDelete = me && state.stage !== 'done' && ((v.author === me.login && canPropose) || mod);
       return `<li class="variant">
-        <button class="vote ${v.mine ? 'mine' : ''}" data-act="vote" data-id="${v.id}" data-mine="${v.mine ? 1 : 0}" title="${esc(voteTitle(v))}" ${canVote ? '' : 'disabled'}>▲<span>${v.votes}</span></button>
-        <div><div class="vtext">${format(v.text)}</div><div class="vmeta">${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${v.was_approved_rev ? ` <span class="prev-rev">${t('rev.wasApproved', { n: v.was_approved_rev })}</span>` : ''}${banLink(v.author)}</div></div>
+        <div><header class="vmeta">${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${banLink(v.author)}</header>
+          <div class="vtext">${format(v.text)}</div></div>
         <div class="vactions">
-          ${mod ? `<button class="btn small" data-act="approve" data-id="${s.id}" data-variant="${v.id}">${t('str.approve')}</button>` : ''}
-          ${canDelete ? `<button class="link" data-act="delete" data-id="${v.id}" title="${esc(t('str.deleteTitle'))}">${t('str.delete')}</button>` : ''}
+          <button class="vote ${v.mine ? 'mine' : ''}" data-act="vote" data-id="${v.id}" data-mine="${v.mine ? 1 : 0}" title="${esc(voteTitle(v))}" ${canVote ? '' : 'disabled'}>▲<span>${v.votes}</span></button>
+          ${mod ? `<button class="variant-icon" aria-label="${t('str.approve')}" title="${t('str.approve')}" data-act="approve" data-id="${s.id}" data-variant="${v.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button>` : ''}
+          ${canDelete ? `<button class="variant-icon" aria-label="${t('str.delete')}" data-act="delete" data-id="${v.id}" title="${esc(t('str.deleteTitle'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>` : ''}
         </div>
       </li>`;
     })
     .join('');
   return `<article class="str" data-string="${s.id}">
-    <div class="text-mode">${tags.length ? `<div role="group" aria-label="${t('str.mode')}">
-      <button type="button" data-mode="markup" aria-pressed="${markup}">${t('str.markup')}</button>
-      <button type="button" data-mode="preview" aria-pressed="${!markup}">${t('gl.sample')}</button>
-    </div>` : ''}</div>
     <div class="str-src">
-      <button class="string-key" type="button" aria-label="${t('str.keyTip')}" data-string-key>#</button>
+      <div class="text-mode">
+        <button class="string-key" type="button" aria-label="${t('str.keyTip')}" data-string-key>#</button>
+        ${tags.length ? `<div role="group" aria-label="${t('str.mode')}">
+      <button type="button" data-mode="markup" aria-pressed="${mode === 'markup'}">${t('str.markup')}</button>
+      <button type="button" data-mode="preview" aria-pressed="${mode === 'preview'}">${t('gl.sample')}</button>
+      <button type="button" data-mode="breaks" aria-pressed="${mode === 'breaks'}">${t('gl.onlyBreaks')}</button>
+    </div>` : ''}</div>
       ${s.context ? `<div class="context">${esc(s.context)}</div>` : ''}
       ${renderOriginal(s)}
     </div>
@@ -1056,9 +1089,8 @@ function renderString(s) {
     ${approved}
     ${variants ? `<ul class="variants">${variants}</ul>` : ''}
     ${limitHint && !mod ? `<p class="muted limit-hint">${limitHint}</p>` : canPropose || mod ? `<div class="propose">
-      <textarea rows="1" placeholder="${esc(me ? t('str.placeholder') : t('str.loginToPropose'))}" data-act="draft" data-id="${s.id}" ${me ? '' : 'disabled'}></textarea>
-      <div class="draft-tools">${tags.length ? `<div class="rich-draft"></div><select data-tags aria-label="${t('gl.insert')}">
-        <option value="">${t('gl.insert')}</option></select>` : ''}</div>
+      <div class="draft-tools">${tags.length && me ? draftTools() : ''}</div>
+      <textarea rows="2" placeholder="${esc(me ? t('str.placeholder') : t('str.loginToPropose'))}" data-act="draft" data-id="${s.id}" ${me ? (tags.length ? 'hidden' : '') : 'disabled'}></textarea>
       <div class="propose-row" hidden>
         ${canPropose ? `<button class="btn primary small" data-act="propose" data-id="${s.id}">${t('str.propose')}</button>` : ''}
         ${mod ? `<button class="btn small" data-act="approve-text" data-id="${s.id}">${t('str.approveText')}</button>` : ''}
@@ -1175,7 +1207,7 @@ document.addEventListener('click', async (e) => {
       const s = state.data.strings.find((x) => x.id === Number(el.dataset.id));
       const ta = card.querySelector('textarea');
       ta.value = selectedSource(s, state.game.source_lang, state.original).value;
-      ta.focus();
+      (ta.hidden ? card.querySelector('.rich-draft') : ta).focus();
       ta.dispatchEvent(new Event('input', { bubbles: true }));
     }
   } catch (err) {
@@ -1198,27 +1230,16 @@ async function refreshCard(card) {
   card.outerHTML = renderString(fresh);
 }
 
-// Build the potentially large tag list only for the active editor.
-view.addEventListener('focusin', e => {
-  const menu = e.target.closest('.propose')?.querySelector('[data-tags]');
-  if (!menu || menu.options.length > 1) return;
-  const row = state.data.strings.find(s => s.id == menu.closest('[data-string]').dataset.string);
-  const tags = state.game.rich_text.rules.filter(r => row.key.startsWith(r.prefix || ''));
-  tags.forEach((r, i) => menu.add(new Option((r.token || r.open + '…' + r.close) + ' · ' + (r.sprite || r.styleName || r.font || ''), String(i))));
-});
-
-document.addEventListener('change', e => {
-  const menu = e.target.closest('[data-tags]');
-  if (!menu || !menu.value) return;
-  const ta = menu.closest('.propose').querySelector('textarea');
-  const row = state.data.strings.find(s => s.id == ta.dataset.id);
-  const rule = state.game.rich_text.rules.filter(r => row.key.startsWith(r.prefix || ''))[Number(menu.value)];
-  const start = ta.selectionStart, end = ta.selectionEnd;
-  ta.setRangeText(rule.token || rule.open + ta.value.slice(start, end) + rule.close, start, end, 'end');
-  if (rule.open && start === end) ta.setSelectionRange(start + rule.open.length, start + rule.open.length);
-  menu.value = '';
-  ta.focus();
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
+setupDrafts(view, root => {
+  const row = state.data.strings.find(s => s.id == root.closest('[data-string]').dataset.string);
+  const config = state.game.rich_text;
+  return {
+    key: row.key, rules: config.rules,
+    option: rule => {
+      const word = rule.open ? renderRich(rule.open + t('gl.exampleWord') + rule.close, row.key, config, state.slug, 'preview', esc, 'sample') : '';
+      return `<span>${ruleLabel(rule)}</span><span>${word}</span>${gameImage(rule, config, state.slug)}`;
+    },
+  };
 });
 
 let checkTimer;
@@ -1227,9 +1248,20 @@ document.addEventListener('input', (e) => {
   if (!ta) return;
   const card = ta.closest('[data-string]');
   const draft = card.querySelector('.rich-draft');
-  if (draft) {
+  if (draft && !e.fromEditor) {
     const row = state.data.strings.find(s => s.id == ta.dataset.id);
-    draft.innerHTML = renderRich(ta.value, row.key, state.game.rich_text, state.slug, state.markup.has(row.id));
+    const config = state.game.rich_text;
+    if (ta.value.includes('\n')) {
+      const marker = lineMarker(config.rules, row.key);
+      const convert = value => value.replaceAll('\n', () => marker);
+      const offsets = [ta.selectionStart, ta.selectionEnd].map(i => convert(ta.value.slice(0,i)).length);
+      ta.value = convert(ta.value);
+      ta.setSelectionRange(...offsets);
+    }
+    if (ta.hidden) {
+      draft.innerHTML = renderRich(ta.value, row.key, config, state.slug, draft.dataset.mode, esc, 'edit');
+      if (draft.lastChild?.nodeName === 'BR') draft.append(document.createElement('br'));
+    }
   }
   ta.style.height = 'auto';
   ta.style.height = ta.scrollHeight + 2 + 'px';
@@ -1251,9 +1283,9 @@ document.addEventListener('keydown', (e) => {
     undoLast();
     return;
   }
-  if (e.target.matches?.('textarea[data-act="draft"]') && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+  if (e.target.matches?.('textarea[data-act="draft"], .rich-draft') && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
-    e.target.closest('[data-string]').querySelector('[data-act="propose"]').click();
+    e.target.closest('[data-string]').querySelector('[data-act="propose"]')?.click();
   }
 });
 

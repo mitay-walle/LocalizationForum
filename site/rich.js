@@ -2,11 +2,11 @@
 // FNT000 for strings and FNT003 for dialogue. Other contexts can be
 // previewed using their font prefix or reassigned in the glossary.
 const zzFonts = [
-  { styleName: 'FNT000', bold: true, color: '#f2d2aa', outline: '#24170e', spacing: .035 },
-  { styleName: 'FNT001', size: 1.3, bold: true, color: '#ffe3b5', outline: '#24170e', spacing: .06 },
-  { styleName: 'FNT002', size: .9, color: '#fff7e6', outline: '#211911' },
-  { styleName: 'FNT003', size: 1.15, bold: true, color: '#92ded7', outline: '#102424' },
-  { styleName: 'FNT004', size: 1.6, italic: true, color: '#ffffff', outline: '#161616', spacing: .05 },
+  { styleName: 'FNT000', bold: true, color: '#ffbf54', outline: '#24170e', spacing: .035 },
+  { styleName: 'FNT001', size: 1.3, bold: true, color: '#ff809e', outline: '#24170e', spacing: .06 },
+  { styleName: 'FNT002', size: .9, color: '#a6e57a', outline: '#211911' },
+  { styleName: 'FNT003', size: 1.15, bold: true, color: '#60d9ff', outline: '#102424' },
+  { styleName: 'FNT004', size: 1.6, italic: true, color: '#c7a2ff', outline: '#161616', spacing: .05 },
 ];
 const frames = { FSP000: 20, ITM000: 84, CLS000: 15, CLS001: 15, INF000: 20, LOG000: 2 };
 const contexts = {
@@ -72,4 +72,15 @@ export function richParts(text, key, rules) {
   flush();
   if (stack.length) return [{ text }];
   return parts;
+}
+
+export function sampleId(assets = {}, rule) {
+  if (rule.sprite) return assets[rule.sprite];
+  const name = rule.styleName || rule.font;
+  return (name && assets[name + '.sample.png']) || (rule.font && assets[rule.font + '.png']);
+}
+
+export function lineMarker(rules, key) {
+  return rules.filter(r => r.break && key.startsWith(r.prefix || ''))
+    .sort((a,b) => (b.prefix || '').length - (a.prefix || '').length)[0]?.token || '\n';
 }

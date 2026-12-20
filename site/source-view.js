@@ -46,6 +46,10 @@ export function setupTooltips(view, contents) {
     current = el;
     el.setAttribute('aria-describedby', tip.id);
     tip.hidden = false;
+    position(el);
+  }
+  tip.addEventListener('load', () => { if (current) position(current); }, true);
+  function position(el) {
     const rect = el.getBoundingClientRect();
     tip.style.left = Math.max(8, Math.min(rect.left, innerWidth - tip.offsetWidth - 12)) + 'px';
     const below = innerHeight - rect.bottom;
@@ -56,12 +60,12 @@ export function setupTooltips(view, contents) {
   const leave = () => { clearTimeout(timer); timer = setTimeout(hide, 180); };
   for (const event of ['pointerover', 'focusin', 'click']) {
     view.addEventListener(event, e => {
-      const term = e.target.closest('[data-hit], [data-string-key]');
-      if (term) show(term);
+      const term = e.target.closest('[data-hit], [data-string-key], [data-rich-tip]');
+      if (term && (event === 'pointerover' || !term.closest('.rich-draft'))) show(term);
     });
   }
   view.addEventListener('pointerout', e => {
-    if (current && e.target === current && e.pointerType !== 'touch') leave();
+    if (current && current.contains(e.target) && !current.contains(e.relatedTarget) && e.pointerType !== 'touch') leave();
   });
   view.addEventListener('focusout', e => { if (current && e.target === current) leave(); });
   tip.onpointerenter = () => clearTimeout(timer);

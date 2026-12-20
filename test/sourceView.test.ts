@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
+import { draftMap } from '../site/draft.js';
 import { selectedSource, termRanges } from '../site/source-view.js';
-import { richParts, zzRules } from '../site/rich.js';
+import { richParts, zzRules, sampleId, lineMarker } from '../site/rich.js';
 
 it('selects one available original with fallback for a missing row', () => {
   const row = { source: 'Air', sources: { en: 'Air', ru: 'Воздух' } };
@@ -42,4 +43,33 @@ it('maps native sprite slots and all five font styles by row context', () => {
   expect(richParts('{401}', 'dialogue.example', zzRules)).toEqual([{text:'{401}'}]);
   expect(richParts('{100}', 'FNT001.example', zzRules)).toMatchObject([{rule:{sprite:'INF000-0.png'}}]);
   expect(richParts('{383}', 'dialogue.example', zzRules)).toMatchObject([{rule:{sprite:'ITM000-83.png'}}]);
+});
+
+it('resolves distinct forum colors and native samples by font name', () => {
+  const fonts = (zzRules as Array<{styleName?:string; color?:string}>).filter(r => r.styleName);
+  expect(new Set(fonts.map(r => r.color)).size).toBe(5);
+  for (const r of fonts) expect(sampleId({ [r.styleName + '.sample.png']: 'png' }, r)).toBe('png');
+  expect(sampleId({ 'abc.ttf.png': 'legacy' }, { font: 'abc.ttf' })).toBe('legacy');
+  expect(sampleId({ 'item.png': 'sprite' }, { sprite: 'item.png' })).toBe('sprite');
+});
+
+it('converts line breaks only when a game defines a matching marker', () => {
+  expect(lineMarker(zzRules, 'dialogue.1')).toBe('~');
+  expect(lineMarker([...zzRules, {prefix:'ui.', break:true, token:'[br]'}], 'ui.1')).toBe('[br]');
+  expect(lineMarker([], 'other')).toBe('\n');
+});
+
+it('maps editable text and inline sprites to exact raw selection offsets', () => {
+  const rules = [{open:'{5*',close:'}'}, {token:'~'}, {token:'{202}'}];
+  const text = {nodeType:3, data:'Hi'};
+  const root = {childNodes:[
+    {dataset:{richTip:'0'}, childNodes:[text]},
+    {dataset:{richTip:'1'}}, {dataset:{richTip:'2'}},
+  ]};
+  const map = draftMap(root, rules);
+  expect(map.value).toBe('{5*Hi}~{202}');
+  expect(map.offsetOf(text, 1)).toBe(4);
+  expect(map.pointAt(4)).toEqual([text,1]);
+  expect(map.offsetOf(root, 2)).toBe(7);
+  expect(map.pointAt(12)).toEqual([root,3]);
 });
