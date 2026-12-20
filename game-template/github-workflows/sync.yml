@@ -1,6 +1,6 @@
-# Забирает утверждённые переводы с форума и коммитит их в папки языков.
-# Запуски: после утверждения на форуме (repository_dispatch, если на форуме задан GITHUB_DISPATCH_TOKEN),
-# раз в сутки на всякий случай и вручную. Почасового расписания нет: каждый запрос будит бесплатную базу форума.
+# Commit approved translations from the forum.
+# Run on repository_dispatch after an approval, on a daily schedule
+# or on demand. Avoid hourly polling.
 name: Sync translations
 
 on:
@@ -27,9 +27,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Форум шлёт dispatch не чаще раза в 10 минут на игру. Ждём эти 10 минут, чтобы забрать и все
-      # утверждения, сделанные после него (для них форум отдельный dispatch уже не пошлёт).
-      - name: Подождать, пока модераторы закончат пачку утверждений
+      # The forum dispatches at most once per game every ten minutes. Wait to include
+      # approvals made during that interval in the same commit.
+      - name: Wait for pending approvals
         if: github.event_name == 'repository_dispatch'
         run: sleep 600
       - run: node scripts/forum.mjs export
@@ -38,6 +38,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          if git diff --cached --quiet; then echo "Без изменений"; exit 0; fi
-          git commit -m "Перевод: синхронизация с форумом"
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Sync translations from the forum"
           git push

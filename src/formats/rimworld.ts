@@ -1,19 +1,19 @@
 import type { Format, OutString, ParsedString } from './types.js';
 
 /**
- * RimWorld LanguageData (Keyed/*.xml и DefInjected/<DefType>/*.xml).
+ * RimWorld LanguageData in Keyed/*.xml and DefInjected/<DefType>/*.xml.
  *
  *   <LanguageData>
  *     <!-- EN: Minor break risk -->
- *     <BreakRiskMinor>Риск лёгкого срыва</BreakRiskMinor>
+ *     <BreakRiskMinor>Minor break risk</BreakRiskMinor>
  *     <Foo.rulesStrings>
  *       <li>r_name->Bar</li>
  *     </Foo.rulesStrings>
  *   </LanguageData>
  *
- * Элементы списка (<li>) хранятся как отдельные строки с ключом `Key[0]`, `Key[1]`…
- * В исходниках значение может быть TODO, тогда оригинал берём из комментария EN:.
- * LanguageInfo.xml, Strings/, WordInfo/ — не строки, их правят обычными PR.
+ * Store each list item as a separate string keyed by its zero-based index.
+ * For TODO entries, read the source from the EN comment.
+ * LanguageInfo.xml, Strings/ and WordInfo/ pass through unchanged.
  */
 
 const decode = (s: string) =>
@@ -28,7 +28,7 @@ const decode = (s: string) =>
 
 const encode = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// Комментарий | открывающий тег | закрывающий тег | самозакрывающийся тег | текст
+// Comment | opening tag | closing tag | self-closing tag | text
 const TOKEN = /<!--([\s\S]*?)-->|<([A-Za-z_][\w.\-\[\]]*)\s*>|<\/([A-Za-z_][\w.\-\[\]]*)\s*>|<([A-Za-z_][\w.\-\[\]]*)\s*\/>|<\?[\s\S]*?\?>|([^<]+)/g;
 
 // Explicit opt-in for translated upstream templates. Plain XML still parses as supplied.
@@ -49,7 +49,7 @@ function parseLanguageData(content: string, replacements?: Map<string, string>, 
   };
   const out: ParsedString[] = [];
   const xml = content.replace(/^﻿/, '');
-  let depth = 0; // 0 — вне LanguageData, 1 — внутри, 2 — внутри строки, 3 — внутри <li>
+  let depth = 0; // Depths 0 to 3 represent outside, LanguageData, field and list item.
   let key = '';
   let text = '';
   let li: string[] = [];
@@ -145,7 +145,7 @@ export const rimworld: Format = {
       return cleanTemplate(parts.join('') + xml.slice(offset));
     }
     const lines = ['<?xml version="1.0" encoding="utf-8"?>', '<LanguageData>', ''];
-    // Собираем списки обратно: Key[0], Key[1] → <Key><li>…</li></Key>
+    // Reassemble indexed keys into <li> elements.
     const lists = new Map<string, OutString[]>();
     const order: Array<string | OutString> = [];
     for (const s of strings) {

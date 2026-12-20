@@ -5,7 +5,7 @@ import { draftTools, setupDrafts, highlightDraft, clearDraftHighlights } from '.
 import { richParts, installFonts, sampleId, lineMarker } from './rich.js';
 import { packGlossary, unpackGlossary } from './glossary-package.js';
 import { makeZip, spriteFiles, matchSprites } from './zip.js';
-// LocalizationForum — клиент. Без сборки: обычный ES-модуль.
+// LocalizationForum browser client. No build step.
 import { LOCALES, detectLocale, getLocale, setLocale, t } from './i18n.js';
 import { ENCODINGS, decodeBytes, detectEncoding, looksBinary } from './encoding.js';
 
@@ -14,7 +14,7 @@ const view = document.getElementById('view');
 const crumbs = document.getElementById('crumbs');
 const account = document.getElementById('account');
 
-// ---------- хранилище (может быть недоступно — тогда просто без входа) ----------
+// Storage may be unavailable.
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
@@ -25,7 +25,7 @@ view.addEventListener('input', e => {
   if (!e.target.matches('textarea[data-act=draft]')) drafts.save(e.target);
 });
 
-// После входа API возвращает нас на #token=… — забираем токен и восстанавливаем маршрут.
+// The sign-in callback returns the session token in the URL fragment.
 if (location.hash.startsWith('#token=')) {
   store.set('token', decodeURIComponent(location.hash.slice(7)));
   const back = store.get('returnRoute') || '#/';
@@ -35,11 +35,11 @@ if (location.hash.startsWith('#token=')) {
 
 let me = null;
 
-// ---------- утилиты ----------
+// Utilities
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const pct = (a, b) => (b ? Math.floor((a / b) * 100) : 0);
-// Названия языков перевода игр (не языка интерфейса) — всегда самоназвания
-// Частые языки перевода — для выбора в списке (порядок = порядок в списке)
+// Target language names are independent of the interface locale.
+// Common target languages for the picker.
 const LANG_NAMES = {
   ru: 'Русский', en: 'English', uk: 'Українська', be: 'Беларуская', kk: 'Қазақша', de: 'Deutsch', fr: 'Français',
   es: 'Español', 'es-419': 'Español (Latinoamérica)', 'pt-BR': 'Português (Brasil)', 'pt-PT': 'Português (Portugal)',
@@ -49,7 +49,7 @@ const LANG_NAMES = {
   'zh-Hans': '简体中文', 'zh-Hant': '繁體中文', ja: '日本語', ko: '한국어', vi: 'Tiếng Việt', th: 'ไทย', id: 'Bahasa Indonesia',
   ar: 'العربية', he: 'עברית', fa: 'فارسی', hi: 'हिन्दी',
 };
-// Остальные коды — самоназванием из браузера (Intl.DisplayNames), иначе сам код
+// Use native names for other recognized codes.
 const langName = (l) => {
   if (LANG_NAMES[l]) return LANG_NAMES[l];
   try {
@@ -60,7 +60,7 @@ const langName = (l) => {
   }
 };
 const LANG_CODE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
-/** Обложка: своя картинка или шапка из Steam (домен akamai — cloudflare-CDN Steam недоступен в части стран) */
+/** Use a custom cover or the Steam header image. */
 const coverOf = (g) => {
   if (g.cover_url) return g.cover_url;
   const steam = (g.links || []).find((l) => l.kind === 'steam');
@@ -74,7 +74,7 @@ const coverImg = (g, cls = 'cover') => {
 const SITE = 'LocalizationForum';
 const docTitle = (...parts) => (document.title = [...parts.filter(Boolean), SITE].join(' · '));
 
-// ---------- уведомления и отмена последнего действия ----------
+// Notifications and undo
 const undoStack = []; // { label, run }
 
 function toast(msg, undo) {
@@ -100,15 +100,15 @@ async function undoLast() {
   }
 }
 
-/** Перерисовать строку по id, если она на экране. */
+/** Refresh the string by ID if it is still visible. */
 async function refreshById(id) {
   const card = document.querySelector(`[data-string="${id}"]`);
   if (card) await refreshCard(card);
 }
 
-// ---------- резервная копия только для чтения (снимок на GitHub Pages) ----------
-// Пока API отвечает, снимок не трогаем вовсе. Если чтение (GET) не удалось — сеть, тайм-аут 8 с, 5xx, 402/429 —
-// переключаемся на снимок до перезагрузки страницы: баннер, все действия записи выключены.
+// Read-only fallback
+// Prefer the live API while it is available.
+// Use the snapshot until reload after a connection failure.
 const PAGES_DATA = 'https://mitay-walle.github.io/LocalizationForum/data/';
 const SNAPSHOT_BASE = window.FORUM_SNAPSHOT || (location.hostname.endsWith('github.io') ? new URL('data/', location.href.split('#')[0]).href : PAGES_DATA);
 const snapshot = { on: false, meta: null, files: new Map(), strings: new Map() };
@@ -121,7 +121,7 @@ async function snapFile(rel) {
       if (!r.ok) throw Object.assign(new Error(t('snap.unavailable')), { status: 404 });
       return r.json();
     }));
-    snapshot.files.get(rel).catch(() => snapshot.files.delete(rel)); // ошибку не кэшируем
+    snapshot.files.get(rel).catch(() => snapshot.files.delete(rel)); // Allow retries after errors.
   }
   return snapshot.files.get(rel);
 }
@@ -129,7 +129,7 @@ async function snapFile(rel) {
 async function enterSnapshot() {
   if (snapshot.on) return;
   snapshot.on = true;
-  me = null; // в копии нет входа и записи
+  me = null; // Snapshots lack sign-in and write access.
   snapshot.meta = await snapFile('meta.json').catch(() => null);
   renderAccount();
 }
@@ -146,7 +146,7 @@ function renderSnapshotBanner() {
   el.innerHTML = `<span>${t('snap.banner', { date: esc(date) })}</span><button type="button" class="btn small" data-act="snap-retry">${t('snap.retry')}</button>`;
 }
 
-/** Ответ API из снимка: те же формы данных; фильтры, поиск и страницы строк — локально. */
+/** Match live response shapes using static data. */
 async function snapshotGet(path) {
   const [p, qs] = path.split('?');
   const q = new URLSearchParams(qs || '');
@@ -201,7 +201,7 @@ async function snapshotStrings(slug, lang, q) {
 async function api(path, { method = 'GET', body } = {}) {
   if (method === 'GET' && snapshot.on) return snapshotGet(path);
   if (method !== 'GET' && snapshot.on) throw Object.assign(new Error(t('snap.readOnly')), { status: 0 });
-  // Accept-Language — на будущее: сервер пока отвечает по-русски
+  // Send the preferred locale for future localized responses.
   const headers = { 'Accept-Language': getLocale() };
   const token = store.get('token');
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -280,7 +280,7 @@ function renderAccount() {
   syncUiMenu();
 }
 
-// ---------- настройки интерфейса (хранятся в браузере) ----------
+// Display preferences
 const uiPrefs = (() => {
   try {
     return JSON.parse(localStorage.getItem('ui') || '{}');
@@ -322,7 +322,7 @@ document.addEventListener('input', (e) => {
   applyUi();
 });
 
-// Смена языка интерфейса: без перезагрузки перерисовываем шапку и текущую страницу
+// Switch interface language without reloading the document.
 async function switchLocale(code) {
   const menuOpen = account.querySelector('.ui-menu')?.hidden === false;
   uiPrefs.locale = await setLocale(code);
@@ -339,7 +339,7 @@ document.addEventListener('change', (e) => {
   if (e.target.matches?.('select[data-ui=lang]')) switchLocale(e.target.value);
 });
 
-// ---------- маршруты ----------
+// Routing
 function parseRoute() {
   const [path, qs] = (location.hash.slice(1) || '/').split('?');
   return { parts: path.split('/').filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(qs || '') };
@@ -369,7 +369,7 @@ async function route() {
 
 const gamesCrumb = () => `<a href="#/">${t('nav.games')}</a>`;
 
-// ---------- главная ----------
+// Home page
 function displayLanguage(code) {
   try {
     const locale = getLocale();
@@ -418,9 +418,9 @@ async function renderHome() {
   }).join('')}</div>`;
 }
 
-// ---------- этапы перевода языка ----------
+// Translation stages
 const STAGES = ['open', 'review', 'done'];
-/** [id, название, описание] на текущем языке интерфейса */
+/** Map each ID to its localized title and description. */
 const stageInfo = (id) => {
   const k = STAGES.includes(id) ? id : STAGES[0];
   return [k, t(`stage.${k}`), t(`stage.${k}.desc`)];
@@ -439,7 +439,7 @@ const hideLanguage = 'M3 3l18 18M9 5.5Q10 5 12 5c6 0 10 7 10 7s-1 2-3 4M6 7C3 9 
 const book = 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15';
 const sliders = 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z';
 
-// ---------- страница перевода ----------
+// Translation workspace
 const FILTERS = ['all', 'untranslated', 'voting', 'approved', 'stale'];
 
 let state = null; // { slug, lang, game, data, params }
@@ -686,7 +686,7 @@ async function renderGlossary(slug, richTab) {
   }
   search.oninput = draw;
   function splitBatches(items, limit = 3000000) {
-    // Спрайты могут превысить лимит тела запроса Vercel. Разбиваем по размеру JSON.
+    // Handle sprite data separately from ordinary text fields.
     const batches = [[]];
     let size = 0;
     for (const item of items) {
@@ -914,10 +914,10 @@ async function renderGame(slug, lang, q) {
   ]);
   const stage = status?.[lang]?.status || 'open';
   const canMod = !!moderates?.[lang];
-  // Что можно делать на этом этапе (сервер проверяет то же самое)
+  // The server also enforces stage permissions.
   const can = { propose: stage === 'open' || (stage === 'review' && canMod), vote: stage === 'open' || (stage === 'review' && canMod), approve: stage !== 'done' && canMod };
-  // Забаненный (в игре или на всём форуме) только читает — сервер проверяет то же самое
-  if (ban || snapshot.on) can.propose = can.vote = can.approve = false; // бан или копия только для чтения
+  // Global and game bans both restrict users to reading.
+  if (ban || snapshot.on) can.propose = can.vote = can.approve = false; // Read-only snapshot or ban
   installFonts(game.rich_text, assetPath(slug));
   const originals = game.source_languages || [game.source_lang];
   const preferred = store.get('source:' + slug);
@@ -1071,7 +1071,7 @@ function renderStageBanner(info, canMod) {
   </div>`;
 }
 
-// ---------- ревизии: «Новая ревизия» снимает все утверждения языка (тексты остаются вариантами) ----------
+// Start and undo revisions
 
 function revisionButton(slug, lang, count, stage) {
   const attrs = `type="button" data-rev-open data-slug="${esc(slug)}" data-lang="${esc(lang)}" data-count="${count}" data-stage="${esc(stage)}"`;
@@ -1084,7 +1084,7 @@ document.addEventListener('click', async (e) => {
     const { slug, lang, count, stage } = open.dataset;
     const box = open.closest('[data-rev-host]').querySelector('.rev-box');
     box.hidden = false;
-    // Подтверждение прямо на странице: сколько утверждений снимется и с какого этапа начать
+    // Confirm inline before archiving approvals.
     box.innerHTML = `<div class="rev-confirm" data-slug="${esc(slug)}" data-lang="${esc(lang)}" data-stage="${esc(stage)}">
       <p>${t('rev.confirm', { n: count })}</p>
       ${stage === 'done' ? `<p class="muted">${t('rev.doneStage')}</p>` : ''}
@@ -1125,13 +1125,13 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-/** Плашка «вы заблокированы»: причина и срок. */
+/** Show the reason and duration of an active ban. */
 function renderBanBanner(ban) {
   const until = ban.until ? t('ban.until', { date: esc(new Date(ban.until).toLocaleString(getLocale())) }) : t('ban.forever');
   return `<div class="stage-banner ban" role="alert"><b>${t(ban.game ? 'ban.game' : 'ban.global')}</b><span>${ban.reason ? t('ban.reason', { reason: esc(ban.reason) }) + ' · ' : ''}${until}</span><span class="muted">${t('ban.readOnly')}</span></div>`;
 }
 
-/** Достигнут ли лимит вариантов у строки для текущего пользователя (модераторы языка не ограничены). */
+/** Check whether the user can submit another variant. */
 function variantLimitHint(s) {
   const L = state.data.limits;
   if (!me || !L || state.data.canModerate) return '';
@@ -1235,12 +1235,12 @@ function renderString(s) {
   const { propose: canPropose, vote: canVote } = state.can;
   const limitHint = canPropose ? variantLimitHint(s) : '';
   const voteTitle = (v) => (state.ban ? t('str.banned') : canVote ? (v.mine ? t('str.unvote') : t('str.vote')) : t('str.voteClosed'));
-  // Управляющий игрой может забанить автора варианта (форма бана в настройках игры)
+  // Managers can open the ban form with the author preselected.
   const banLink = (author) =>
     state.canManage && me && author && author !== me.login
       ? ` · <a class="link" href="#/g/${encodeURIComponent(state.slug)}/settings?ban=${encodeURIComponent(author)}" title="${esc(t('str.banTitle', { name: author }))}">${t('str.ban')}</a>`
       : '';
-  // Утверждённый вариант уже показан блоком «утверждено» — в списке его не дублируем
+  // Keep approved variants out of the list below the approval.
   const share = variant => {
     const url = new URL(href(state.slug, state.lang, { line: String(s.id), variant: variant ? String(variant) : null }), location.href);
     return icon(t(variant ? 'str.linkVariant' : 'str.linkLine'), 'M10 14l4-4M7 11l-2 2a4 4 0 0 0 6 6l2-2M11 7l2-2a4 4 0 0 1 6 6l-2 2',
@@ -1251,12 +1251,11 @@ function renderString(s) {
   const approved = s.approved_text != null
     ? `<div data-share-variant="${chosenVariant?.id || ''}" class="approved ${s.stale ? 'stale' : ''}">
         <div>
-          ${chosenVariant ? `<header class="vmeta">${esc(chosenVariant.author || t('str.anon'))}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}</header>` : ''}
+          ${chosenVariant ? `<header class="vmeta">${share(chosenVariant.id)}${esc(chosenVariant.author || t('str.anon'))}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}</header>` : ''}
           <div class="atext" tabindex="0">${format(s.approved_text)}</div>
         </div>
         <div class="vactions">
           ${icon(statusTip, s.stale ? 'M12 3 2 21h20L12 3M12 9v5m0 3v.1' : 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7', 'role="img" tabindex="0"', 'span')}
-          ${chosenVariant ? share(chosenVariant.id) : ''}
           ${mod ? icon(t('str.unapprove'), 'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2', `type="button" data-act="unapprove" data-id="${s.id}"`, 'button') : ''}
         </div>
       </div>`
@@ -1266,7 +1265,7 @@ function renderString(s) {
     .map((v) => {
       const canDelete = me && state.stage !== 'done' && ((v.author === me.login && canPropose) || mod);
       return `<li class="variant" data-share-variant="${v.id}">
-        <div><header class="vmeta">${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${banLink(v.author)}${share(v.id)}</header>
+        <div><header class="vmeta">${share(v.id)}${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${banLink(v.author)}</header>
           <div class="vtext" tabindex="0">${format(v.text)}</div></div>
         <div class="vactions">
           <button class="vote ${v.mine ? 'mine' : ''}" data-act="vote" data-id="${v.id}" data-mine="${v.mine ? 1 : 0}" title="${esc(voteTitle(v))}" ${canVote ? '' : 'disabled'}><span>${v.votes}</span></button>
@@ -1313,7 +1312,7 @@ function showIssues(card, issues) {
   if (box) box.innerHTML = (issues || []).map((i) => `<li class="${i.level}">${esc(i.message)}</li>`).join('');
 }
 
-/** Обновить кнопку голоса на месте. */
+/** Update the vote control in place. */
 function setVoteButton(btn, mine, votes) {
   btn.classList.toggle('mine', mine);
   btn.dataset.mine = mine ? '1' : '0';
@@ -1321,7 +1320,7 @@ function setVoteButton(btn, mine, votes) {
   btn.querySelector('span').textContent = votes;
 }
 
-// ---------- действия ----------
+// Translation actions
 const lang = () => state?.lang;
 
 document.addEventListener('click', async (e) => {
@@ -1338,7 +1337,7 @@ document.addEventListener('click', async (e) => {
     const sid = card ? Number(card.dataset.string) : null;
     const prev = sid ? { ...state.data.strings.find((x) => x.id === sid) } : null;
     const L = lang();
-    // Вернуть утверждение строки к состоянию prev
+    // Restore the approval that preceded the current action.
     const restoreApproval = async () => {
       if (prev.approved_text == null) await api(`/strings/${sid}/approve?lang=${encodeURIComponent(L)}`, { method: 'DELETE' });
       else if (prev.approved_variant && prev.variants.some((v) => v.id === prev.approved_variant))
@@ -1350,20 +1349,20 @@ document.addEventListener('click', async (e) => {
       const mine = el.dataset.mine === '1';
       const vid = el.dataset.id;
       const r = await api(`/variants/${vid}/vote`, { method: mine ? 'DELETE' : 'POST' });
-      // Голос за строку один: сервер снял голос с других вариантов (cleared)
+      // The server clears a previous vote for the same string and language.
       const cleared = r.cleared || [];
       setVoteButton(el, r.mine, r.votes);
       for (const cid of cleared) {
         const b = card.querySelector(`[data-act="vote"][data-id="${cid}"]`);
         if (b) setVoteButton(b, false, Math.max(0, Number(b.querySelector('span').textContent) - 1));
       }
-      // Снятый голос мог быть у утверждённого варианта (он показан отдельным блоком) — проще перерисовать строку
+      // The previous vote may belong to the approved variant.
       if (cleared.length) await refreshCard(card);
       toast(r.mine ? t(cleared.length ? 'vote.moved' : 'vote.added') : t('vote.removed'), {
         label: r.mine ? t('undo.vote') : t('undo.unvote'),
         run: async () => {
           if (r.mine) {
-            // Отмена голоса: снять новый и вернуть прежний, если был
+            // Undo the new vote and restore the old one.
             await api(`/variants/${vid}/vote`, { method: 'DELETE' });
             for (const cid of cleared) await api(`/variants/${cid}/vote`, { method: 'POST' });
           } else {
@@ -1421,13 +1420,13 @@ document.addEventListener('click', async (e) => {
     }
   } catch (err) {
     if (card && err.data?.issues) showIssues(card, err.data.issues);
-    // Лимиты (422/429) и баны (403) — показываем и под полем ввода, не только во всплывашке
+    // Surface contribution limits and bans directly in the editor.
     else if (card && act === 'propose') showIssues(card, [{ level: 'error', message: err.message }]);
     toast(err.message);
   }
 });
 
-/** Перерисовать одну строку, не теряя прокрутку. */
+/** Refresh one string while preserving local edits. */
 async function refreshCard(card) {
   const id = Number(card.dataset.string);
   const s = state.data.strings.find((x) => x.id === id);
@@ -1541,7 +1540,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Смена этапа перевода (только модераторы языка)
+// Only moderators can change the stage.
 async function setStage(next) {
   await api(`/games/${encodeURIComponent(state.slug)}/status`, { method: 'POST', body: { lang: state.lang, status: next } });
   await route();
@@ -1598,14 +1597,14 @@ window.addEventListener('hashchange', () => {
   });
 });
 
-// Язык интерфейса: сохранённый выбор → язык браузера → английский
+// Restore the selected locale or use the browser preference.
 uiPrefs.locale = await setLocale(detectLocale(uiPrefs.locale));
 await loadMe();
 renderAccount();
 route();
 
 // ======================================================================
-// Управление играми: создание, настройки, загрузка файлов, модераторы
+// Game creation, settings and file management
 // ======================================================================
 
 const FORMAT_HINT_KEYS = ['rimworld', 'json', 'json-nested', 'gunpoint'];
@@ -1631,24 +1630,24 @@ function formatOptions(list, selected) {
   }).join('');
 }
 
-// ---------- форматы по расширениям файлов ----------
+// File extension mapping
 
-/** «-» в карте форматов игры — файл не переводится, копируется в перевод как есть. */
+/** Map an extension to - to copy its files unchanged. */
 const RAW = '-';
-/** Расширение файла в нижнем регистре с точкой (как extOf на сервере): «Scripts/A.GPC» → «.gpc», без расширения — ''. */
+/** Return a lowercase dotted file extension. */
 const extOf = (path) => {
   const base = path.split('/').pop() || '';
   const i = base.lastIndexOf('.');
   return i > 0 ? base.slice(i).toLowerCase() : '';
 };
 const formatTitle = (list, slug) => (slug === RAW ? t('fmap.raw') : list.find((f) => f.slug === slug)?.title || slug);
-/** Форматы игры для карточки на главной: разные форматы из карты (без «как есть»), иначе формат по умолчанию. */
+/** Summarize formats for the game card. */
 const usedFormats = (g) => [...new Set(Object.values(g.format_map || {}).filter((v) => v !== RAW))].join(', ') || g.format || '';
-/** Формат для файла по карте игры: расширение → «*». undefined — расширения в карте нет. */
+/** Resolve a specific extension before falling back to the wildcard. */
 const mappedFormat = (map, path) => map?.[extOf(path)] ?? map?.['*'];
-/** Какие форматы объявили расширение (кандидаты при автоподборе на сервере). */
+/** Find formats registered for this extension. */
 const formatsForExt = (list, ext) => list.filter((f) => f.extensions.some((e) => e.toLowerCase() === ext));
-/** Варианты для строки таблицы форматов: «по умолчанию» (для «*» — «не задан»), «как есть», затем все форматы. */
+/** Build options for the format mapping table. */
 function mapOptions(list, selected, emptyLabel) {
   return `${emptyLabel ? `<option value="" ${selected ? '' : 'selected'}>${esc(emptyLabel)}</option>` : ''}
     <option value="${RAW}" ${selected === RAW ? 'selected' : ''}>${esc(t('fmap.raw'))}</option>
@@ -1869,7 +1868,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
           ${game.languages
             .map((l) => {
               const st = stats.find((x) => x.lang === l) || { approved: 0, total: 0 };
-              // По умолчанию ничего не отмечено (кроме случая с одним языком или перехода с кнопки «Опубликовать» языка)
+              // Start with no selection.
               const on = game.languages.length === 1 || q.get('publish') === l;
               return `<label class="check"><input type="checkbox" name="langs" value="${esc(l)}" ${on ? 'checked' : ''}> <b>${esc(langName(l))}</b> <span class="mono muted">${esc(l)}</span> <span class="muted">${t('pub.langApproved', { a: st.approved, t: st.total })}</span></label>`;
             })
@@ -1920,7 +1919,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
 
       <form class="panel form" data-form="rules">
         <h2>${t('set.rules')} ${helpTip(t('set.rulesHelp'))}</h2>
-        <textarea name="rules" class="mono" rows="8" spellcheck="false">${esc(JSON.stringify(game.rules && Object.keys(game.rules).length ? game.rules : { [game.languages[0]]: [{ pattern: '\\s-\\s', message: 'Между словами нужно длинное тире —', level: 'warn' }] }, null, 2))}</textarea>
+        <textarea name="rules" class="mono" rows="8" spellcheck="false">${esc(JSON.stringify(game.rules && Object.keys(game.rules).length ? game.rules : { [game.languages[0]]: [{ pattern: '\\s-\\s', message: 'Use an em dash (—) between words', level: 'warn' }] }, null, 2))}</textarea>
         <div class="actions">${settingsButton('set.rulesSave', 'save')}</div>
         <ul class="issues"></ul>
       </form>
@@ -1964,7 +1963,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
       }
     });
 
-  // ---- Форматы файлов: таблица «расширение → формат» ----
+  // Extension and format settings
   let exts = extStats;
   const extRow = (ext, info) => {
     const inMap = Object.prototype.hasOwnProperty.call(game.format_map || {}, ext);
@@ -1997,7 +1996,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     renderFormatMap();
     if (forms.originals.dataset.loaded) await loadOrigLater();
   };
-  // список оригиналов (ниже) перечитывается после загрузки и пересчёта
+  // Reload the originals panel below.
   let loadOrigLater = async () => {};
   renderFormatMap();
   forms.formats.querySelector('[data-fmap-add]').addEventListener('click', () => {
@@ -2026,7 +2025,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     f.querySelector('[data-reparse]')?.classList.toggle('primary', !!r.reparse);
   });
 
-  // Предупреждение: в выбранной (или исходной) кодировке нет букв языка — предлагаем подходящие
+  // Warn about incompatible output encodings.
   const encWarn = (row) => {
     const l = row.dataset.lang;
     const chosen = row.querySelector('select').value;
@@ -2056,7 +2055,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
   });
 
   onSubmit('settings', async (f) => {
-    // Убрать язык с утверждёнными переводами сервер разрешает только с force — второе нажатие «Сохранить» подтверждает
+    // Confirm before hiding languages with approved translations.
     try {
       await api(`/games/${encodeURIComponent(slug)}/settings`, {
         method: 'POST',
@@ -2110,7 +2109,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     await refreshFormats();
   });
 
-  // «Пересчитать строки по формату»: заново разобрать сохранённые оригиналы по текущей карте форматов
+  // Reparse stored files with the current settings.
   for (const f of [forms.formats, forms.source]) {
     f.querySelector('[data-reparse]')?.addEventListener('click', async () => {
       busy(f, true);
@@ -2130,7 +2129,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     });
   }
 
-  // ---- Оригинальные файлы: список, фильтр, сортировка, скачивание, удаление в корзину и возврат ----
+  // Source file list, downloads and trash
   const orig = { files: [], trash: [], days: 30, q: '', sort: { key: 'name', dir: 'asc' }, sel: new Set() };
   const of = forms.originals;
   const sizeFmt = (n) =>
@@ -2217,7 +2216,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     await afterFilesChange();
     toast(t('orig.deleted', { files: r.deleted.length, strings: r.strings }), { label: t('undo.deleteFiles'), run: () => restoreFiles(r.deleted) });
   };
-  // Подтверждение прямо в панели (без window.confirm)
+  // Confirm inside the panel.
   const askDelete = (paths) => {
     const box = of.querySelector('.orig-confirm');
     const strings = orig.files.filter((f) => paths.includes(f.path)).reduce((n, f) => n + f.strings, 0);
@@ -2350,7 +2349,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
   });
 
   onSubmit('translation', async (f) => {
-    // готовый перевод — только текстовые файлы переводимых форматов (картинки и «как есть» пропускаются)
+    // Only text files can supply translations.
     const { files } = await collectFiles(f, { map: game.format_map || {}, formats, translation: true });
     if (!files.length) throw new Error(t('set.noFiles', { ext: textExtensions(game.format_map).join(', ') }));
     const issues = [];
@@ -2388,7 +2387,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     toast(t('bans.done', { login: r.login }) + (purge ? ' · ' + t('bans.purged', r.purged) : ''));
     renderSettings(slug);
   });
-  // Пришли по ссылке «забанить» со страницы перевода — форма уже заполнена логином
+  // Follow a ban link from the translation workspace.
   if (q.get('ban')) {
     forms.bans.scrollIntoView({ block: 'center' });
     forms.bans.reason.focus();
@@ -2419,10 +2418,10 @@ async function renderSettings(slug, q = new URLSearchParams()) {
   });
 }
 
-/** Расширения, которые в карте игры переводятся (не «как есть») — для выбора файлов готового перевода. */
+/** Collect extensions mapped in this game. */
 const textExtensions = (map) => Object.entries(map || {}).filter(([k, v]) => k !== '*' && v !== RAW).map(([k]) => k).sort();
 
-/** Выбор файлов. accept — только эти расширения (для готового перевода); для исходников — любые файлы. */
+/** Restrict the picker to the supplied extensions when requested. */
 function filePicker(accept = []) {
   return `
     <div class="picker">
@@ -2434,7 +2433,7 @@ function filePicker(accept = []) {
     <label><span>${t('pick.prefix')} ${helpTip(t('pick.prefixHint'))}</span><input name="prefix" placeholder="${esc(t('pick.prefixPh'))}"></label>`;
 }
 
-// Подпись «выбрано N файлов» у пикера
+// Show the selected file count.
 document.addEventListener('change', (e) => {
   const input = e.target;
   if (!input.matches?.('.picker input[type=file]')) return;
@@ -2444,7 +2443,7 @@ document.addEventListener('change', (e) => {
   if (label) label.textContent = n ? t('pick.count', { n }) : t('pick.none');
 });
 
-/** Предел одного файла «как есть» (картинки и т. п.): тело запроса на Vercel ≤ ~4.5 МБ, байты идут в base64. */
+/** Maximum size of a pass-through file. */
 const RAW_MAX_BYTES = 3_000_000;
 
 function toBase64(bytes) {
@@ -2454,10 +2453,10 @@ function toBase64(bytes) {
 }
 
 /**
- * Прочитать выбранные файлы. Формат каждого определяет сервер по расширению; здесь решаем только, как отправить:
- * текстом (с кодировкой) или байтами — двоичные файлы, расширения «как есть» в карте игры и расширения,
- * которых не знает ни один формат (их сервер не переводит). translation — только текстовые файлы переводимых форматов.
- * Возвращает { files, skipped } — skipped: слишком большие файлы «как есть».
+ * Read the selected files using their configured formats.
+ * Send text with encoding metadata or upload raw bytes.
+ * Preserve unknown formats when importing source files.
+ * Return files and a list of skipped paths.
  */
 async function collectFiles(form, { map, formats, translation = false }) {
   const prefix = form.prefix.value.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
@@ -2476,8 +2475,8 @@ async function collectFiles(form, { map, formats, translation = false }) {
       files.push({ path, content: '', data: toBase64(bytes) });
       return;
     }
-    // Кодировка: выбранная вручную или определённая по байтам (BOM / корректный UTF-8 / однобайтовая).
-    // Переводы строк не трогаем — файл соберётся обратно теми же байтами.
+    // Use an explicit encoding or detect it from bytes.
+    // Keep the original line endings for export.
     const encoding = form.encoding?.value || detectEncoding(bytes);
     files.push({ path, content: decodeBytes(bytes, encoding), encoding });
   };
@@ -2486,7 +2485,7 @@ async function collectFiles(form, { map, formats, translation = false }) {
   return { files, skipped };
 }
 
-/** «utf-8 (12), windows-1251 (3)» — какие кодировки определились у загруженных файлов. */
+/** Summarize the number of files per encoding. */
 function encodingSummary(files) {
   const n = {};
   for (const f of files) n[f.encoding] = (n[f.encoding] || 0) + 1;
@@ -2508,7 +2507,7 @@ function batches(files, limit = 3_000_000) {
   return out;
 }
 
-// ---------- скачивание перевода .zip (собирается в браузере) ----------
+// Download a translation ZIP
 
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act="download"], [data-act="mod-remove"], [data-act="ban-remove"]');
@@ -2517,7 +2516,7 @@ document.addEventListener('click', async (e) => {
     if (el.dataset.act === 'download') {
       el.disabled = true;
       const { slug, lang } = el.dataset;
-      // binary=1: файлы уже в нужной кодировке (с BOM, если он есть) — в архив кладём ровно эти байты
+      // binary=1 returns ready-to-write bytes with the correct encoding and BOM.
       const endpoint = `/games/${encodeURIComponent(slug)}/export?lang=${encodeURIComponent(lang)}&binary=1`;
       const r = await api(endpoint + (slug === 'rimworld' ? '&cursor=0' : ''));
       while (r.next != null) {
@@ -2553,7 +2552,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-// ---------- форматы файлов: список и редактор ----------
+// Browse and edit file formats
 
 async function renderFormats(slug, q) {
   const formats = await loadFormats(true);
@@ -2696,7 +2695,7 @@ function publishResult(raw) {
     t(r.created ? 'pub.created' : 'pub.repo', { link: link(r.url, r.repo) }),
     r.commit ? t('pub.commit', { link: link(`${r.url}/commit/${r.commit}`, r.commit.slice(0, 7)), n: r.files }) : t('pub.noChanges'),
   ];
-  // Итог по каждому языку: релиз, тег уже есть, нечего выпускать, ошибка или просто обновлён в репо
+  // Report the publication result for each language.
   const level = { released: 'ok', committed: 'ok', exists: 'warn', skipped: 'warn', error: 'error' };
   const langs = (r.langs || []).map((x) => {
     const name = esc(langName(x.lang));
@@ -2711,7 +2710,7 @@ function publishResult(raw) {
   return `<ul class="issues"><li class="ok">${t('pub.done')} ${parts.join(' ')}</li>${langs.join('')}</ul>`;
 }
 
-// ---------- токены и подключение MCP ----------
+// Personal tokens and MCP connections
 async function renderTokens() {
   crumbs.innerHTML = `${gamesCrumb()} / ${t('tok.title')}`;
   docTitle(t('tok.title'));
@@ -2794,7 +2793,7 @@ document.addEventListener('click', async (e) => {
 });
 
 
-// ---------- список файлов: сортировка как в таблице ----------
+// Sort the file list
 const FILE_SORTS = ['name', 'done', 'total'];
 
 function sortFiles(list) {
@@ -2816,7 +2815,7 @@ function renderSide(files, st) {
     const title = t('side.sort.' + k);
     return `<button type="button" data-act="file-sort" data-k="${k}" class="${sort.key === k ? 'on' : ''}" title="${esc(t('side.sort', { col: title }))}">${title}${sort.key === k ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`;
   }).join('')}</div>`;
-  // +N — строки, у которых есть предложенные варианты, но ещё нет утверждённого перевода
+  // +N counts pending strings with variants.
   const plus = (n) => (n ? `<span class="vcount" title="${esc(t('side.votingTitle', { n }))}">+${n}</span> ` : '');
   const all = `<a href="${href(slug, lang, { ...params, file: '', page: 1 })}" class="${params.file ? '' : 'on'}"><span class="fname">${t('side.all')}</span><small>${plus(st.voting)}${st.approved}/${st.total}</small></a>`;
   const rows = sortFiles(files)
@@ -2844,24 +2843,24 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act=file-sort]');
   if (!b || !state?.files) return;
   const cur = uiPrefs.fileSort || { key: 'name', dir: 'asc' };
-  // Повторный клик по той же колонке — обратный порядок; новая колонка: имя по возрастанию, числа — по убыванию
+  // Click the active sort column to reverse it.
   uiPrefs.fileSort = cur.key === b.dataset.k ? { key: cur.key, dir: cur.dir === 'asc' ? 'desc' : 'asc' } : { key: b.dataset.k, dir: b.dataset.k === 'name' ? 'asc' : 'desc' };
   applyUi();
   document.querySelector('.side').innerHTML = renderSide(state.files, state.st);
 });
 
 // ======================================================================
-// Об игре: ссылки, выбор языков, страница-обзор игры
+// Game details, language selection and overview
 // ======================================================================
 
 const LINK_KINDS = ['steam', 'site', 'gog', 'itch', 'other'];
 
-/** Ссылки из полей link_<вид> формы → [{kind, url}] для API. */
+/** Read links from the link_<kind> fields. */
 function linksFromForm(form) {
   return LINK_KINDS.map((kind) => ({ kind, url: form.elements[`link_${kind}`]?.value.trim() || '' })).filter((l) => l.url);
 }
 
-/** Проверить код нового языка; возвращает текст ошибки или ''. */
+/** Validate a new language code. */
 function langCodeError(code, current, sourceLang) {
   if (!LANG_CODE_RE.test(code)) return t('lp.badCode');
   if (String(sourceLang).split(',').includes(code)) return t('lp.isSource');
@@ -2869,7 +2868,7 @@ function langCodeError(code, current, sourceLang) {
   return '';
 }
 
-/** Варианты для «добавить язык»: частые языки, кроме уже выбранных и языка оригинала. */
+/** Offer common language codes first. */
 const langAddOptions = (current, sourceLang) =>
   `<option value="">${t('lp.pick')}</option>` +
   Object.keys(LANG_NAMES)
@@ -2886,8 +2885,8 @@ const langAddBox = (current, sourceLang, attr) => `
   <small class="lp-err" role="alert"></small>`;
 
 /**
- * Выбор языков перевода: чипы «самоназвание + код» с ×, список частых языков и поле для своего кода.
- * Значение лежит в скрытом поле name="…" через запятую — формы читают его как раньше (parseLangs).
+ * Show the selected target languages as removable chips.
+ * Submit the value in a hidden form field.
  */
 function langPicker(name, langs, sourceLang = '') {
   return `<div class="lang-picker" data-lp data-source="${esc(sourceLang)}">
@@ -2899,7 +2898,7 @@ function langPicker(name, langs, sourceLang = '') {
 
 function lpState(lp) {
   const hidden = lp.querySelector('input[type=hidden]');
-  // В форме новой игры язык оригинала редактируется — берём текущее значение поля
+  // Exclude the source language from the target list.
   const source = lp.closest('form')?.elements.sourceLang?.value.trim() || lp.dataset.source || '';
   return { hidden, langs: parseLangs(hidden.value), source };
 }
@@ -2924,13 +2923,13 @@ function lpAdd(lp, code) {
   return true;
 }
 
-/** Код из поля ввода или из списка; '' если ничего не выбрано. */
+/** Read a custom code or the preset selection. */
 function lpPicked(box) {
   const input = box.querySelector('[data-lp-code]');
   return input.value.trim() || box.querySelector('[data-lp-select]').value;
 }
 
-// Обработчики выбора языков (и в формах, и на странице игры)
+// Share picker behavior across forms.
 document.addEventListener('click', (e) => {
   const rm = e.target.closest('[data-lp-remove]');
   if (rm) {
@@ -2956,18 +2955,18 @@ document.addEventListener('change', (e) => {
   const sel = e.target.closest?.('[data-lp-select]');
   if (!sel || !sel.value) return;
   const box = sel.closest('.lp-add');
-  if (box.hasAttribute('data-ov-add')) return; // на странице игры добавляем кнопкой — это сохранение
+  if (box.hasAttribute('data-ov-add')) return; // Handle the overview add button separately.
   lpAdd(box.closest('[data-lp]'), sel.value);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || !e.target.matches?.('[data-lp-code]')) return;
-  e.preventDefault(); // не отправлять форму
+  e.preventDefault(); // Prevent form submission.
   e.target.closest('.lp-add').querySelector('[data-lp-add]').click();
 });
-// Рисуем чипы, когда пикер появился на странице
+// Render the chips when the picker enters the document.
 new MutationObserver(() => document.querySelectorAll('[data-lp]:not([data-ready])').forEach((lp) => { lp.dataset.ready = '1'; lpRender(lp); })).observe(view, { childList: true, subtree: true });
 
-// ---------- страница-обзор игры ----------
+// Game overview
 
 let overview = null; // { slug, game, stats }
 
@@ -3050,7 +3049,7 @@ async function renderOverview(slug) {
   if (drafts.bind(code, ['overview', slug])) code.closest('details').open = true;
 }
 
-/** Тихая строка «.xml → RimWorld · .gpc → Gunpoint · .png — как есть» на странице игры. */
+/** Show a compact summary of extension mappings. */
 function formatsLine(exts = [], list = []) {
   const used = exts.filter((x) => x.ext && x.format && x.format !== RAW);
   const raw = exts.filter((x) => x.ext && x.format === RAW).map((x) => x.ext);
@@ -3079,7 +3078,7 @@ async function overviewAddLang(box, code) {
   }
 }
 
-// Убрать язык: подтверждение прямо в строке (с числом утверждённых строк и вариантов)
+// Ask for confirmation and show translation counts before hiding a language.
 document.addEventListener('click', async (e) => {
   const pr = e.target.closest('[data-pr]');
   if (pr && overview?.slug === 'rimworld') {

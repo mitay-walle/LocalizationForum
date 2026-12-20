@@ -1,4 +1,4 @@
-// English — запасной язык: ключи, которых нет в другом словаре, берутся отсюда.
+// English fallback for all interface dictionaries.
 export default {
   'gl.title': 'Glossary',
   'gl.search': 'Search terms, translations, descriptions or notes',
@@ -380,7 +380,7 @@ export default {
   'copy.done': 'Copied',
   'copy.failed': 'Could not copy — select the text manually',
 
-  // баны и лимиты
+  // Bans and limits
   "ban.game": "You are banned in this game.",
   "ban.global": "You are banned on the whole forum.",
   "ban.reason": "Reason: {reason}",
@@ -412,7 +412,7 @@ export default {
   "bans.purged": "variants deleted: {variants}, votes: {votes}",
   "bans.removed": "Ban lifted",
 
-  // об игре, обзор, выбор языков
+  // Game overview and languages
   "info.title": "About the game",
   "info.description": "Description",
   "info.descriptionPh": "A couple of sentences about the game: genre, story, what makes it interesting",
@@ -456,13 +456,13 @@ export default {
   "ov.noCredits": "No approved translations yet.",
   "set.forceHint": "Press “Save” again to remove the language anyway.",
 
-  // сохранённая копия (сервер недоступен)
+  // Offline snapshot
   "snap.banner": "The server is unavailable — showing a saved copy from {date}, read-only.",
   "snap.readOnly": "Only a saved copy of the site is available right now — changes are disabled.",
   "snap.unavailable": "This is not in the saved copy.",
   "snap.retry": "Try again",
 
-  // публикация выбранных языков
+  // Publish selected languages
   "pub.langs": "Languages to publish",
   "pub.others": "Other languages in the repository stay unchanged.",
   "pub.chooseLang": "Select at least one language",
@@ -475,7 +475,7 @@ export default {
   "pub.res.error": "{lang}: {error}",
   "pub.res.committed": "{lang}: updated in the repository",
 
-  // кодировки файлов
+  // File encodings
   "enc.title": "File encoding",
   "enc.help": "The originals’ encoding is detected on upload. For each translation language keep “same as original” or choose another one — e.g. UTF-8 if the original encoding lacks the needed letters.",
   "enc.originals": "Originals: {list}",
@@ -489,7 +489,7 @@ export default {
   "enc.detected": "Encodings of uploaded files: {list}",
   "enc.output": "Output encoding: {enc}",
 
-  // ревизии перевода
+  // Translation revisions
   "rev.label": "revision {n}",
   "rev.help": "Translation revision number. A new revision clears all approvals — the translation is approved again from scratch.",
   "rev.new": "New revision",
@@ -502,7 +502,7 @@ export default {
   "rev.undo": "new revision",
   "rev.wasApproved": "approved in revision {n}",
 
-  // форматы файлов по расширению
+  // Extension mappings
   "new.formatAuto": "Each file’s format is chosen by its extension when you upload the source files (.xml → RimWorld, .json → JSON, .gpc → Gunpoint, .txt → text, everything else is copied as is) — you can change it in the game settings.",
   "fmap.title": "File formats",
   "fmap.help": "The format is chosen by file extension. New extensions are assigned automatically on upload; “don’t translate” means the file (image, sound, config) goes into the translation unchanged. After changing a format, press “Re-parse strings with the format” — approved translations are kept where the key and source text did not change.",
@@ -529,7 +529,7 @@ export default {
   "fmap.assigned": "New extensions: {list}",
   "fmap.rawNotice": "No format found for {list} — these files are not translated and are copied as is. You can pick a format in “File formats” above.",
 
-  // оригинальные файлы: список, удаление в корзину, возврат
+  // Original files and trash
   "orig.title": "Original files",
   "orig.help": "Uploaded game originals. A deleted file goes to the trash for {days} days: its strings are hidden, while variants and approved translations are kept and come back with the file.",
   "orig.filter": "Filter by path or format",

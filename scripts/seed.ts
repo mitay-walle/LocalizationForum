@@ -1,4 +1,4 @@
-// Демо-данные для локальной разработки: две игры из test/fixtures.  npm run seed
+// Seed two demo games and sample translations for local development.
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { closeDb, db } from '../src/db.js';
@@ -19,13 +19,13 @@ async function walk(dir: string, root = dir): Promise<InFile[]> {
 }
 
 const ruRules = [
-  { pattern: '\\s-\\s', message: 'Вместо дефиса между словами нужно длинное тире —', level: 'warn' },
-  { pattern: '"', message: 'Используйте кавычки-ёлочки «»', level: 'warn' },
+  { pattern: '\\s-\\s', message: 'Use an em dash (—) between words', level: 'warn' },
+  { pattern: '"', message: 'Use guillemets (« »)', level: 'warn' },
 ];
 
 const fixtures = join(import.meta.dirname, '..', 'test', 'fixtures');
 const games = [
-  { slug: 'demo-rimworld', title: 'Demo (формат RimWorld)', format: 'rimworld', languages: ['ru', 'uk'], dir: 'rimworld' },
+  { slug: 'demo-rimworld', title: 'RimWorld format demo', format: 'rimworld', languages: ['ru', 'uk'], dir: 'rimworld' },
   { slug: 'demo-json', title: 'Demo (JSON)', format: 'json-nested', languages: ['ru'], dir: 'json' },
 ];
 

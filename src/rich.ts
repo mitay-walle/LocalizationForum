@@ -18,7 +18,7 @@ export const richRules = z.array(z.union([
   const keys = new Set<string>();
   rules.forEach((rule, i) => {
     const id = JSON.stringify([rule.prefix ?? '', 'token' in rule ? rule.token : rule.open]);
-    if (keys.has(id)) ctx.addIssue({ code: 'custom', path: [i], message: 'Повтор тега' });
+    if (keys.has(id)) ctx.addIssue({ code: 'custom', path: [i], message: 'Duplicate tag' });
     keys.add(id);
   });
 });

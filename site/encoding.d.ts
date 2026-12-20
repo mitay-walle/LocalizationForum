@@ -1,4 +1,4 @@
-// Типы для site/encoding.js (его импортируют тесты на TypeScript).
+// Type declarations for the browser encoding helpers.
 export declare const ENCODINGS: string[];
 export declare const LEGACY_GUESS: string;
 export declare function detectEncoding(bytes: Uint8Array | ArrayBuffer): string;

@@ -1,4 +1,4 @@
--- Пользовательские построчные форматы (конфиг — JSON, см. src/formats/lines.ts)
+-- Custom line-based formats with JSON configuration
 create table custom_formats (
   slug        text primary key,
   title       text not null,
@@ -8,7 +8,7 @@ create table custom_formats (
   updated_at  timestamptz not null default now()
 );
 
--- Оригиналы файлов для форматов, где перевод собирается поверх исходника (все построчные форматы)
+-- Source templates for formats that preserve the original file structure
 create table source_files (
   game_id     bigint not null references games(id) on delete cascade,
   path        text not null,

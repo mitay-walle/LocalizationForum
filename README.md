@@ -1,102 +1,39 @@
 # LocalizationForum
 
-**Бесплатный коллективный перевод игр** — в духе Zone of Games. Участники предлагают варианты перевода каждой строки, голосуют за лучшие, а модераторы утверждают итоговый текст. Готовый перевод выходит релизом, который игроку остаётся только распаковать в папку игры.
+[Open the forum](https://localization-forum.vercel.app/) · [Read-only mirror](https://mitay-walle.github.io/LocalizationForum/) · [Changelog](CHANGELOG.md)
 
-**Сайт: https://localization-forum.vercel.app/**
+LocalizationForum brings game translators and reviewers together. Contributors suggest translations for individual strings and vote on proposals. Moderators approve the text that goes into downloadable game files.
 
-Если сайт недоступен, откройте зеркало только для чтения: **https://mitay-walle.github.io/LocalizationForum/** — там сохранённая копия переводов (обновляется раз в сутки); основной сайт и сам переключается на неё, когда сервер не отвечает.
+Anyone can browse and download translations. Sign in with GitHub to contribute. The mirror serves a daily snapshot when the API is unavailable.
 
-*English version below.*
+## Download a translation
 
-## Как участвовать
+Choose a game and language. For a published version, follow the game's releases link and look for a tag such as `ru-1.6.0`. Download the ZIP asset and follow the game's installation instructions. For the latest approved text, download the language directly from the game page. The archive preserves the game's directory structure.
 
-1. **Войдите через GitHub** — кнопка в правом верхнем углу. Читать и скачивать можно и без входа.
-2. **Выберите игру и язык** на главной странице. Полоска показывает, сколько уже переведено.
-3. **Переводите.** У каждой строки виден оригинал и контекст (кто говорит, где строка в игре). Впишите свой вариант и нажмите «Предложить» (или <kbd>Ctrl+Enter</kbd>). Сайт сразу подскажет, если вы потеряли плейсхолдеры вроде `{0}` или теги.
-4. **Голосуйте** кнопкой ▲ за вариант, который считаете лучшим. У строки один ваш голос: проголосуете за другой вариант — голос перейдёт к нему. Если хороший вариант уже есть, лучше поддержать его, чем дублировать.
-5. Ошиблись — нажмите «Отменить» в уведомлении или <kbd>Ctrl+Z</kbd>.
+## Translate and review
 
-Фильтры «Без перевода», «Есть варианты», «Устарело» и поиск помогают найти, где нужна помощь. Язык интерфейса сайта переключается в шапке (русский, English, українська, Deutsch, español, français, português, polski, 中文, 日本語), там же ⚙ — тема и размер текста.
+1. Open a language and filter by translation status, search by key or text, or expand the file panel. Select the original language if the game offers more than one.
+2. Hover over the key icon for file context and underlined terms for glossary definitions. Use the link icons to share a string or a specific proposal. The destination briefly highlights the linked item.
+3. Press **+** to open the editor. For games with rich text, switch between markup, preview and line breaks. The toolbar inserts styles, sprites and breaks. Drafts are stored locally in the browser.
+4. Keep placeholders such as `{0}` and `%s` intact. Resolve validation errors and review warnings before submitting with **Ctrl+Enter**.
+5. Vote for one proposal per string and language. Changing your vote moves it to the new proposal. For actions that offer undo, use the notification or **Ctrl+Z**.
 
-## Этапы перевода
+Use the gear menu to change the interface language, contrast and reading preferences.
 
-Каждый язык игры проходит три этапа — текущий виден над списком строк:
+## Manage a game
 
-| Этап | Что происходит |
-|---|---|
-| **Групповой перевод** | Все предлагают варианты и голосуют. |
-| **Апрув** | Модераторы вычитывают и утверждают строки; предлагать и голосовать могут только они. |
-| **Готово** | Перевод завершён и закрыт для изменений. |
+Create a game, specify the main source language and add target languages. Upload files or a folder with relative paths intact. Check the detected formats before importing. You can configure a parser per extension, preview custom line formats and select output encodings per language.
 
-Утверждённый текст строки — это то, что попадёт в игру. Если в новой версии игры оригинал строки изменился, перевод помечается как «устаревший» и его стоит проверить.
+- Upload a second original by matching paths and keys. Missing strings fall back to the main original.
+- Open **Glossary** to edit terms, descriptions and portraits. The **Rich Text** tab controls formatting and previews. You can exchange all of these in [one ZIP package](docs/DEVELOPMENT.md#glossary-packages).
+- Use **Group translation** for open contributions, **Review** for moderator-only proposals and votes, and **Done** to close editing. A new revision reopens review while retaining proposals and votes.
+- Manage moderators and bans in game settings. Default contributor limits are three proposals per person per string, 30 total per string and 500 per person per hour.
+- Configure a GitHub repository to publish selected languages. For automated source imports, synchronization and releases, see the [game repository template](game-template/README.md).
 
-## Правила и модерация
+## Connect an assistant
 
-- **Лимиты против спама.** У одной строки можно предложить не больше 3 своих вариантов (и не больше 30 вариантов от всех вместе), и не больше 500 вариантов в час по всему сайту. Если лимит исчерпан, удалите свой неудачный вариант или проголосуйте за лучший. Модераторов языка лимиты не касаются.
-- **Баны.** За спам и вандализм управляющий игрой может заблокировать участника в своей игре, а администраторы — на всём форуме: на день, неделю, месяц или навсегда, при необходимости удалив все его варианты и голоса (утверждённые переводы не трогаются). Заблокированный видит причину и срок на странице игры и может читать, но не предлагать, не голосовать и не загружать файлы.
+Open the gear menu for tokens and MCP connection details. Connect to `https://localization-forum.vercel.app/api/mcp` using OAuth or a personal token. Assistants act with your account's permissions and contribution limits. AI proposals carry an AI label. Bulk approvals require elevated permissions.
 
-## Как получить готовый перевод
-
-1. На главной у игры нажмите **«Скачать релизы перевода»** — откроется страница Releases её репозитория на GitHub.
-2. Возьмите самый новый релиз своего языка: тег вида `ru-1.0` (язык-версия).
-3. В разделе **Assets** скачайте zip-архив и **распакуйте его поверх файлов игры** с заменой — структура папок в архиве такая же, как у оригинала.
-
-Не скачивайте исходный код репозитория (Code → Download ZIP): там оригиналы и все языки сразу. Самую свежую, ещё не выпущенную версию утверждённых строк можно скачать кнопкой «Скачать перевод .zip» на странице перевода.
-
-## Как добавить свою игру
-
-1. Войдите и нажмите **«+ Новая игра»**: название, адрес, языки оригинала и перевода.
-2. **Формат выбирать не нужно** — он определяется у каждого файла по расширению при загрузке: `.xml` → RimWorld, `.json` → JSON, `.gpc` → Gunpoint, `.txt` → текст построчно; картинки и прочие незнакомые файлы не переводятся и попадают в перевод как есть. Поменять формат для расширения можно в «Настройках игры» → **«Форматы файлов»** (потом нажмите «Пересчитать строки по формату» — утверждённые переводы сохранятся). Если вашего формата нет — в разделе **«Форматы файлов»** на главной можно описать свой построчный формат без программирования и сразу проверить его на настоящем файле.
-3. На странице игры (клик по карточке на главной) видно описание, ссылки на Steam и сайт, прогресс по языкам, переводчиков и кнопки релизов. Описание, ссылки и обложку можно поменять в «Настройках игры» → «Об игре».
-4. В **«Настройках игры»** загрузите оригинальные файлы (по одному или целой папкой). Строки появятся на сайте, и можно звать переводчиков. Лишний файл можно удалить в списке **«Оригинальные файлы»** (там же — скачать оригинал): он 30 дней лежит в корзине и возвращается вместе с переводами.
-5. Там же — модераторы по языкам, правила проверки, импорт уже готового перевода и кнопка **«Опубликовать в GitHub»**: она выкладывает перевод в репозиторий игры и выпускает релизы для каждого языка.
-
-### Как выпустить перевод одного языка
-
-Обновился, например, только украинский перевод? Откройте страницу игры и в строке языка нажмите **«Опубликовать»** (или в «Настройках игры» → «Опубликовать в GitHub» отметьте нужные языки галочками). Укажите версию — появится релиз с тегом вида `uk-1.1`. В репозиторий запишется только папка отмеченного языка (и общие `source/`, `game.json`, README): **остальные языки в репозитории не изменятся**. Если релиз с такой версией у какого-то языка уже есть, остальные всё равно выпустятся, а сайт покажет итог по каждому языку.
-
-### Новая ревизия
-
-Когда перевод нужно вычитать заново (вышло обновление игры, сменилась терминология), модератор языка нажимает **«Новая ревизия»** на странице перевода или игры. Все утверждения снимаются, но их тексты остаются вариантами с пометкой «было утверждено в ревизии N» — переутвердить хорошую строку можно в один клик. Можно сразу перевести язык на этап «Апрув»; по ошибке — «Отменить», пока ничего не утвердили заново.
-
-### Кодировка
-
-Кодировку файлов выбирать обычно не нужно: сайт определяет её по оригиналам при загрузке (UTF-8, UTF-8/UTF-16 с BOM, иначе windows-1252) и выгружает перевод в той же кодировке, байт в байт. Если после загрузки буквы превратились в «кракозябры» — загрузите файлы ещё раз, выбрав кодировку вручную. Если в кодировке оригинала нет букв вашего языка (например, игра в windows-1252, а перевод русский), выберите для языка другую кодировку в «Настройках игры» → «Кодировка файлов» — сайт подскажет подходящую.
-
-### Как добавить язык перевода
-
-На странице игры в блоке «Языки перевода» выберите язык из списка (или введите код вроде `pt-BR`) и нажмите «Добавить» — так можно добавить сколько угодно языков. Убрать язык — кнопка × в его строке; если по нему уже есть утверждённые переводы, сайт попросит подтвердить, а сами переводы сохранятся (скрытыми) и вернутся, если язык добавить снова. То же самое есть в «Настройках игры» и в форме новой игры. Это могут делать управляющие игрой.
-
-## ИИ-ассистенты (MCP)
-
-К форуму можно подключить Claude или другой ИИ-ассистент по протоколу MCP. Адрес сервера и инструкции — в меню ⚙ → «Токены и подключение MCP». Ассистент действует от вашего имени и с вашими правами (баны и лимиты те же):
-
-- **переводить:** искать строки, проверять и предлагать переводы (варианты получают значок «ИИ»), голосовать; модератору — утверждать и менять этап перевода;
-- **заводить и вести игры:** создать игру, поменять название, описание, ссылки, обложку и репозиторий, добавить или убрать язык;
-- **работать с файлами:** загрузить оригиналы (текст и картинки), посмотреть список, удалить и вернуть из корзины, задать формат по расширению и пересчитать строки;
-- **загрузить готовый перевод файлами:** как варианты «ИИ» или, если вы управляете игрой, сразу утверждённым; строки, совпадающие с оригиналом, пропускаются.
-
-Решение по-прежнему принимают люди-модераторы.
-
----
-
-## English
-
-**LocalizationForum** is a free, community-driven game translation site in the spirit of Zone of Games: people propose translations for each line, vote for the best ones, and moderators approve the final text. Site: **https://localization-forum.vercel.app/** (switch the interface language in the header). If it is down, a read-only mirror updated daily lives at **https://mitay-walle.github.io/LocalizationForum/**.
-
-- **Take part:** sign in with GitHub, pick a game and a language, propose your variant or vote ▲ for the best one (one vote per line — voting for another variant moves your vote).
-- **Stages:** *Group translation* (everyone proposes and votes) → *Review* (moderators approve) → *Done* (closed). *New revision* clears all approvals of a language for a fresh review (texts stay as variants).
-- **Get the translation:** open the game's GitHub **Releases**, take the newest release for your language (tag `<language>-<version>`, e.g. `ru-1.0`), download the zip from **Assets** and unpack it over the game folder. Don't download the repository source.
-- **Add your game:** *+ New game* → choose or describe the file format → upload the original files in *Game settings* → *Publish to GitHub* when ready (file encodings are detected from the originals and kept byte-for-byte; pick another one per language in *Game settings → File encoding* if needed) — tick only the languages you want to release; the others in the repository stay untouched. Add more translation languages on the game page (*+ Add language*).
-- **Rules:** up to 3 own variants per line (30 in total per line) and 500 per hour; language moderators are exempt. Spammers can be banned per game by its managers or site-wide by admins — banned users can only read.
-- **AI assistants:** connect Claude or another assistant via MCP (⚙ → Tokens and MCP connection). With your permissions it can find, check and propose translations (marked “AI”), vote, and — for games you manage — create games, edit their info and languages, upload / list / delete / restore original files, set file formats and upload ready translation files (as AI variants, or approved for managers); humans still approve.
-
----
-
-Для разработчиков: архитектура, развёртывание, локальный запуск и API — [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-
-## Материалы для участников
-
-- [История изменений](CHANGELOG.md)
-- [Работа с форумом через MCP](.agents/skills/localization-forum/SKILL.md)
-- [Импорт RimWorld и подготовка PR](.agents/skills/localization-forum-rimworld/SKILL.md)
+- [Forum MCP workflow](.agents/skills/localization-forum/SKILL.md)
+- [RimWorld community imports and draft pull requests](.agents/skills/localization-forum-rimworld/SKILL.md)
+- [Development, deployment and API reference](docs/DEVELOPMENT.md)

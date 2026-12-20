@@ -1,15 +1,15 @@
 ---
 name: localization-forum
-description: Управление играми, оригиналами, переводами, глоссарием, Rich Text и ревизиями LocalizationForum через MCP. Используй для импорта, модерации, выгрузки и проверки данных форума.
+description: Manage games, source files, translations, glossaries, rich text and revisions in LocalizationForum through MCP. Use for imports, moderation, exports and data verification.
 ---
 
 # LocalizationForum
 
-- Подключи https://localization-forum.vercel.app/api/mcp через OAuth или Bearer. Проверь `whoami`, `list_games`, `get_game` и роль. Если видны только старые инструменты, переподключи сервер и обнови список инструментов в новой сессии. Не вставляй токены в документы и ссылки.
-- Сверь карту расширений через `get_game`. Настрой `set_format_map` до импорта. Для основных оригиналов вызывай `upload_source_files` с `replace=false`, пачками целых файлов до 3 МБ. Для другого исходного языка сначала вызови `upload_source_language` с `preview=true`, проверь пути, ключи и unmatched, затем сохрани.
-- Ищи контекст через `find_strings` с явным языком и фильтром. Для своих предложений используй `check_translation` и `propose_translations`. Сохраняй переменные и управляющие теги.
-- В `upload_translation_files` выбери режим явно. Для ИИ доступны `propose` и `approve`. Для уже принятого перевода сообщества используй `baseline`, для предложений из открытых PR — `wip`. Последние два режима доступны управляющему. По умолчанию сохраняй чужие утверждения через `overwrite=false`. Сверяй imported, proposed, skipped, warnings, rejected, errors и unknown.
-- Перед правками вызови `list_glossary`, `get_glossary_entry` и `get_rich_text`. В `upsert_glossary` передай entries с term, lang, translation, source_description, description и при наличии note и sprite_base64. PNG до 512×512 и 256 КиБ. Пропущенные описания и картинки сохраняются. Сначала `preview=true`, затем `false`.
-- Для пакета используй `import_glossary_zip`. Файлы en.json и ru.json содержат одинаковые ID с полями text, description и note. sprites.json связывает ID с путями sprites/*.png. Для оформления положи rich-text.json с rules, шрифты в fonts/, иконки в icons/. Для отдельных картинок используй `upload_glossary_sprites`. В `set_rich_text` и rich_rules передавай полный набор правил, так как он заменяет прежний.
-- Перед новой ревизией выгрузи утверждённые файлы через `download_approved_file`, собери base64 по next_offset. Только по просьбе пользователя запускай `start_revision` со stage=open. Проверь сохранность вариантов, авторства и голосов.
-- После записи перечитай статистику, примеры и выгрузку. Отдельно укажи пропуски и расхождения.
+1. Connect to https://localization-forum.vercel.app/api/mcp using OAuth or a bearer token. Check `whoami`, `list_games`, `get_game` and your role. If tools are missing, reconnect and refresh the tool list in a new session. Keep tokens out of documents and URLs.
+2. Check extension mappings in `get_game`. Configure `set_format_map` before importing. Send complete files to `upload_source_files` in batches of up to 3 MB with `replace=false`. For an additional source language, run `upload_source_language` with `preview=true`, review paths, keys and unmatched rows, then save.
+3. Use `find_strings` with an explicit language and filter. Check proposals with `check_translation` before calling `propose_translations`. Preserve variables and control tags.
+4. Choose an explicit `upload_translation_files` mode. Use `propose` or `approve` for AI translations. Managers can import accepted community translations as `baseline` and open pull request suggestions as `wip`. Keep `overwrite=false` unless asked to replace approvals. Review imported, proposed, skipped, warnings, rejected, errors and unknown counts.
+5. Read `list_glossary`, `get_glossary_entry` and `get_rich_text` before editing. Send `upsert_glossary` entries with term, lang, translation, source_description, description and optional note and sprite_base64. Use PNGs up to 512 × 512 and 256 KiB. Omitted descriptions and images are preserved. Preview with `preview=true` before writing with `false`.
+6. For `import_glossary_zip`, match IDs across `en.json` and `ru.json` entries containing text, description and note. Map IDs to `sprites/*.png` in `sprites.json`. Include formatting rules in `rich-text.json`, fonts in `fonts/` and icons in `icons/`. Use `upload_glossary_sprites` for images alone. Supply the entire rule set to `set_rich_text` or `rich_rules` because it replaces existing rules.
+7. Before a revision, retrieve approved files via `download_approved_file`. Follow `next_offset` and assemble the returned base64 chunks. Only call `start_revision` with `stage=open` when requested. Verify that proposals, authors and votes survive.
+8. After writing, check statistics, sample strings and exported files. Report omissions and discrepancies separately.

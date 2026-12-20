@@ -14,7 +14,7 @@ function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** Простой zip без сжатия (метод store) — без библиотек. */
+/** Dependency-free ZIP writer using the store method. */
 export function makeZip(files) {
   const enc = new TextEncoder();
   const chunks = [];
@@ -27,7 +27,7 @@ export function makeZip(files) {
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
-    local.setUint16(6, 0x0800, true); // UTF-8 имена
+    local.setUint16(6, 0x0800, true); // UTF-8 filenames
     local.setUint32(14, crc, true);
     local.setUint32(18, data.length, true);
     local.setUint32(22, data.length, true);

@@ -3,7 +3,7 @@ import { env } from './env.js';
 
 let client: postgres.Sql | undefined;
 
-/** Один пул на инстанс функции. prepare:false — для pooled-подключения Neon (pgbouncer). */
+/** Share a pool per function instance. Disable prepared statements for transaction pooling. */
 export function db(): postgres.Sql {
   if (!client) {
     client = postgres(env('DATABASE_URL'), {
@@ -11,7 +11,7 @@ export function db(): postgres.Sql {
       prepare: false,
       idle_timeout: 20,
       onnotice: () => {},
-      // bigint (bigserial id, count) отдаём числом: до 2^53 нам хватит с запасом
+      // Return bigint IDs and counts as numbers within the safe integer range.
       types: { bigint: { to: 20, from: [20], serialize: (x: number) => String(x), parse: (x: string) => Number(x) } },
     });
   }

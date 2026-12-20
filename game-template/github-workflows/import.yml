@@ -1,5 +1,5 @@
-# Отправляет исходные строки (source/) на форум при каждом изменении.
-# Вручную (Run workflow) можно ещё и загрузить готовый перевод из папки языка.
+# Import source/ into the forum when the repository changes.
+# Manual runs can also import an existing translation.
 name: Import source
 
 on:
@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
     inputs:
       translation:
-        description: 'Загрузить готовый перевод из папки языка (например ru). Пусто — только исходники.'
+        description: 'Import an existing language directory (e.g. ru). Leave blank to import only sources.'
         required: false
         default: ''
       overwrite:
-        description: 'Перезаписать уже утверждённые строки'
+        description: 'Replace existing approvals'
         type: boolean
         default: false
 

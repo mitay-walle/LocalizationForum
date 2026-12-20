@@ -1,22 +1,22 @@
-// Кодировки файлов игры: определение по байтам и декодирование. Работает в браузере и в Node (тесты).
-// Список и названия должны совпадать с src/encoding.ts (это проверяет тест).
+// Detect and decode game files in the browser.
+// Keep these encoding identifiers in sync with the server.
 
-/** Поддерживаемые кодировки. «-bom» — с меткой порядка байтов в начале файла (её сохраняем при выгрузке). */
+/** The -bom suffix indicates a byte order mark. */
 export const ENCODINGS = [
   'utf-8', 'utf-8-bom', 'utf-16le-bom', 'utf-16be-bom',
   'windows-1252', 'windows-1251', 'windows-1250', 'iso-8859-1', 'koi8-r',
   'shift_jis', 'gb18030', 'big5', 'euc-kr',
 ];
 
-/** Метка для TextDecoder (BOM TextDecoder снимает сам). */
+/** TextDecoder handles the BOM. */
 const DECODER_LABEL = { 'utf-8-bom': 'utf-8', 'utf-16le-bom': 'utf-16le', 'utf-16be-bom': 'utf-16be' };
 
-/** Догадка для «не UTF-8 и без BOM»: однобайтовая западноевропейская; пользователь может выбрать другую. */
+/** Fallback for non-UTF-8 files without a BOM. */
 export const LEGACY_GUESS = 'windows-1252';
 
 /**
- * Определить кодировку по байтам: BOM UTF-8 / UTF-16 LE / UTF-16 BE → корректный UTF-8 без BOM →
- * иначе устаревшая однобайтовая (windows-1252 по умолчанию).
+ * Check the BOM first and then validate UTF-8.
+ * Fall back to a legacy single-byte encoding.
  */
 export function detectEncoding(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -31,18 +31,18 @@ export function detectEncoding(bytes) {
   }
 }
 
-/** Байты → текст в заданной кодировке. BOM в текст не попадает, переводы строк сохраняются как есть. */
+/** Decode bytes using the selected encoding. */
 export function decodeBytes(bytes, encoding) {
   const label = DECODER_LABEL[encoding] || encoding;
   return new TextDecoder(label).decode(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
 }
 
-/** Юникодная кодировка — в ней можно записать любой символ. */
+/** Unicode encodings support all target languages. */
 export const isUnicode = (encoding) => /^utf-/.test(encoding);
 
 /**
- * Двоичный файл (картинка, звук, архив…), а не текст: нулевой байт в первых 8 КБ (кроме UTF-16 с BOM).
- * Такие файлы не переводятся — уходят на форум байтами и выгружаются как есть. Повторяет src/encoding.ts.
+ * Detect binary assets such as images, audio and archives.
+ * Upload binary assets unchanged.
  */
 export function looksBinary(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);

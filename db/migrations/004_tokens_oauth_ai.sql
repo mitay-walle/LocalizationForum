@@ -1,8 +1,8 @@
--- Варианты, предложенные через MCP (ИИ-ассистентом), помечаются на сайте
+-- Flag proposals made by AI assistants via MCP.
 alter table variants add column ai boolean not null default false;
 
--- Токены доступа к API/MCP: персональные (создаются на сайте) и выданные через OAuth.
--- Храним только sha256 токена.
+-- Personal and OAuth access tokens for the REST API and MCP.
+-- Only store the SHA-256 token digest.
 create table api_tokens (
   id            bigserial primary key,
   user_id       bigint not null references users(id) on delete cascade,
@@ -16,7 +16,7 @@ create table api_tokens (
 );
 create index api_tokens_user_idx on api_tokens (user_id);
 
--- OAuth 2.1: динамически зарегистрированные клиенты (Claude, Cursor…) и одноразовые коды
+-- Dynamically registered OAuth 2.1 clients
 create table oauth_clients (
   client_id      text primary key,
   client_name    text,

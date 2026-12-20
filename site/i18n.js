@@ -1,7 +1,7 @@
-// Локализация интерфейса сайта. Не путать с языками перевода игр (#/g/slug/ru) — это язык самих кнопок и подсказок.
-// Словари лежат в locales/<код>.js и подгружаются по требованию; недостающие ключи берутся из английского.
+// Interface locales are independent of game translation languages.
+// Load dictionaries on demand and use English for missing keys.
 
-/** Языки интерфейса: код → самоназвание. */
+/** Map each locale code to its native name. */
 export const LOCALES = [
   ['ru', 'Русский'],
   ['en', 'English'],
@@ -25,7 +25,7 @@ const cache = {};
 
 const load = (code) => (cache[code] ??= import(`./locales/${code}.js`).then((m) => m.default));
 
-/** Подобрать поддерживаемый язык: точное совпадение, затем по основной части (pt → pt-BR, zh-CN → zh). */
+/** Prefer exact matches and then match the base language. */
 export function matchLocale(code) {
   if (!code) return null;
   const lc = String(code).toLowerCase();
@@ -35,7 +35,7 @@ export function matchLocale(code) {
   return CODES.find((c) => c.toLowerCase().split('-')[0] === base) || null;
 }
 
-/** Язык по умолчанию: сохранённый выбор, иначе язык браузера, иначе английский. */
+/** Prefer a saved choice, browser languages and finally English. */
 export function detectLocale(saved) {
   const fromSaved = matchLocale(saved);
   if (fromSaved) return fromSaved;
@@ -60,8 +60,8 @@ export async function setLocale(code) {
 export const getLocale = () => current;
 
 /**
- * Перевод по ключу. {param} подставляется из params (без экранирования — экранируйте пользовательские данные сами).
- * Если значение — объект {one, few, many, other}, форма выбирается по params.n (Intl.PluralRules).
+ * Substitute named parameters in the selected dictionary entry.
+ * Select plural forms using the current locale.
  */
 export function t(key, params = {}) {
   let v = dict[key] ?? fallback[key] ?? key;

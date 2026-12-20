@@ -1,6 +1,6 @@
-// Форматы по файлам: формат выбирается по расширению (games.format_map), «-» — копировать как есть.
-// Смешанная игра .xml + .json + .gpc + .png: разбор, выгрузка байт в байт, проверки по формату файла,
-// смена карты + пересчёт с сохранением утверждений, проверка настроек, миграция 010 для старых игр.
+// Select the parser for each file.
+// Mix XML, JSON and Gunpoint scripts.
+// Reparse after changing mappings while preserving contributions.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -61,12 +61,12 @@ describe.skipIf(!url)('per-file formats', async () => {
   const gpc = fx('gunpoint/Intro.gpc');
   const xml = fx('rimworld/Core/Keyed/Alerts.xml');
   const nested = JSON.stringify({ menu: { start: 'Start', exit: 'Exit {0}' } }, null, 2);
-  const DAT = 'opaque\u0001config v1\n'; // неизвестное расширение — как есть
+  const DAT = 'opaque\u0001config v1\n'; // Copy unknown extensions unchanged.
 
   beforeAll(async () => {
     const sql = db();
     await sql.unsafe('drop schema public cascade; create schema public;');
-    // Старая игра до миграции 010: формат на всю игру
+    // Legacy game before migration 010.
     for (const f of migrations.filter((m) => m < '010')) await sql.unsafe(readFileSync(join(dir, f), 'utf8'));
     const [g] = await sql<{ id: number }[]>`insert into games (slug, title, format, languages) values ('legacy', 'Legacy', 'gunpoint', '{ru}') returning id`;
     await sql`insert into source_files (game_id, path, content) values (${g.id}, 'Scripts/Intro.gpc', ${gpc}), (${g.id}, 'Scripts/Outro.GPC', ${gpc})`;
@@ -134,7 +134,7 @@ describe.skipIf(!url)('per-file formats', async () => {
     expect(files['Data/blob.dat'].toString('utf8')).toBe(DAT);
     expect(JSON.parse(files['Lang/en.json'].toString('utf8'))).toEqual({ menu: { start: 'Start', exit: 'Exit {0}' } });
     expect(files['Keyed/Alerts.xml'].toString('utf8')).toContain('<BreakRiskMinor>Minor break risk</BreakRiskMinor>');
-    // без binary: файлы «как есть» — байтами в data
+    // Without binary mode, return pass-through bytes in data.
     const plain = (await call('GET', '/games/mixed/export?lang=ru')).json.files.find((f: any) => f.path === 'Textures/logo.png');
     expect(Buffer.compare(Buffer.from(plain.data, 'base64'), PNG)).toBe(0);
   });
@@ -142,7 +142,7 @@ describe.skipIf(!url)('per-file formats', async () => {
   it('validation uses the format of the string’s own file', async () => {
     const check = (key: string, text: string) => call('POST', `/strings/${ids[key]}/variants`, { lang: 'ru', text, check: true });
     const gp = await check('Scripts/Intro.gpc#L2', 'Кто\nты?');
-    expect(gp.json.issues.map((i: any) => i.message)).toContain('В этом формате перевод должен быть в одну строку');
+    expect(gp.json.issues.map((i: any) => i.message)).toContain('This format requires a single line of text');
     const js = await check('Lang/en.json#menu.start', 'Начать\nигру');
     expect(js.json.issues.filter((i: any) => i.level === 'error')).toEqual([]);
   });
@@ -154,7 +154,7 @@ describe.skipIf(!url)('per-file formats', async () => {
     expect((await set(['.xml'])).status).toBe(400);
     expect((await call('POST', '/games/mixed/settings', { format_map: { '.xml': 'rimworld' } }, await login('stranger'))).status).toBe(403);
     const map = (await call('GET', '/games/mixed')).json.game.format_map;
-    // .GPC → «-» (ключ приводится к нижнему регистру), .dat → построчный текст
+    // Normalize uppercase .GPC and mark it for pass-through.
     const r = await set({ ...map, '.gpc': undefined, '.GPC': '-', '.dat': 'plain-lines' });
     expect(r.status).toBe(200);
     expect(r.json.format_map).toMatchObject({ '.gpc': '-', '.dat': 'plain-lines' });
@@ -166,20 +166,20 @@ describe.skipIf(!url)('per-file formats', async () => {
     const jsKey = 'Lang/en.json#menu.start';
     expect((await call('POST', `/strings/${ids[gpKey]}/approve`, { lang: 'ru', text: 'Кто ты?' })).status).toBe(200);
     expect((await call('POST', `/strings/${ids[jsKey]}/approve`, { lang: 'ru', text: 'Начать' })).status).toBe(200);
-    // до пересчёта .gpc ещё выгружается с переводом — файл разобран прежним форматом
+    // Keep using the previous parser until reparse.
     expect((await exportFiles())['Scripts/Intro.gpc'].toString('utf8')).toContain('Кто ты?');
 
     const rp = await call('POST', '/games/mixed/reparse');
     expect(rp.status).toBe(200);
-    expect(rp.json).toMatchObject({ removed: 4, added: 1 }); // 4 строки .gpc скрыты, у .dat появилась 1
+    expect(rp.json).toMatchObject({ removed: 4, added: 1 }); // Hide four .gpc strings and extract one .dat string.
     let files = await exportFiles();
-    expect(files['Scripts/Intro.gpc'].toString('utf8')).toBe(gpc); // как есть
+    expect(files['Scripts/Intro.gpc'].toString('utf8')).toBe(gpc); // Pass through unchanged.
     expect(files['Data/blob.dat'].toString('utf8')).toBe(DAT);
     expect(JSON.parse(files['Lang/en.json'].toString('utf8')).menu.start).toBe('Начать');
     let g = (await call('GET', '/games/mixed')).json;
     expect(g.formats.find((f: any) => f.ext === '.gpc')).toMatchObject({ format: '-', strings: 0, parsed: ['-'] });
 
-    // вернуть .gpc → gunpoint и .json → плоский json: ключи совпадают, утверждения на месте
+    // Restore the Gunpoint and flat JSON mappings.
     const map = g.game.format_map;
     expect((await call('POST', '/games/mixed/settings', { format_map: { ...map, '.gpc': 'gunpoint', '.json': 'json' } })).json.reparse).toBe(2);
     expect((await call('POST', '/games/mixed/reparse')).json).toMatchObject({ removed: 0 });
@@ -194,10 +194,10 @@ describe.skipIf(!url)('per-file formats', async () => {
     const map = (await call('GET', '/games/mixed')).json.game.format_map;
     await call('POST', '/games/mixed/settings', { format_map: { ...map, '.png': 'plain-lines' } });
     const rp = await call('POST', '/games/mixed/reparse');
-    expect(rp.json.errors.join('\n')).toContain('Textures/logo.png: двоичный файл');
+    expect(rp.json.errors.join('\n')).toContain('Textures/logo.png is binary');
     expect(Buffer.compare((await exportFiles())['Textures/logo.png'], PNG)).toBe(0);
 
-    // синхронизация из репо игры: game.json со старым полем format и с format_map
+    // Sync an older game.json from a game repository.
     const sync = async (body: unknown) =>
       (await app.request('http://api.test/api/admin/import', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sync-Token': 'sync' }, body: JSON.stringify(body) })).json() as Promise<any>;
     const r1 = await sync({ game: { slug: 'repo-game', title: 'R', format: 'gunpoint', languages: ['ru'] }, files: [{ path: 'Intro.gpc', content: gpc }, { path: 'a.txt', content: 'Hello' }] });
@@ -220,7 +220,7 @@ describe.skipIf(!url)('per-file formats', async () => {
     expect(png.cd).toContain('logo.png');
     expect((await raw('Scripts/Intro.gpc')).bytes.toString('utf8')).toBe(gpc);
     expect((await raw('nope')).status).toBe(404);
-    // ?file= — основной параметр; на Vercel ?path= занят переписыванием /api/:path* (приходит ещё и path=games/…)
+    // Use ?file= because Vercel reserves ?path=.
     const viaFile = await app.request(`http://api.test/api/games/mixed/source/raw?file=${encodeURIComponent('Scripts/Intro.gpc')}`, { headers: { Authorization: `Bearer ${owner}` } });
     expect(Buffer.from(await viaFile.arrayBuffer()).toString('utf8')).toBe(gpc);
     const rewritten = await app.request(`http://api.test/api/games/mixed/source/raw?path=games/mixed/source/raw&path=${encodeURIComponent('Scripts/Intro.gpc')}`, { headers: { Authorization: `Bearer ${owner}` } });
@@ -249,7 +249,7 @@ describe.skipIf(!url)('per-file formats', async () => {
     expect(out['Scripts/Intro.gpc'].toString('utf8')).toBe(gpc.replace('Who are you?', 'Кто ты?'));
     expect(Buffer.compare(out['Textures/logo.png'], PNG)).toBe(0);
     expect((await call('GET', '/games/mixed/source/files')).json.trash).toEqual([]);
-    // путь, который уже загружен заново, не перезаписывается из корзины
+    // Never overwrite an original uploaded again after deletion.
     await call('DELETE', '/games/mixed/source?path=Data/blob.dat');
     await call('POST', '/games/mixed/source', { files: [{ path: 'Data/blob.dat', content: 'new' }] });
     expect((await call('POST', '/games/mixed/source/restore', { paths: ['Data/blob.dat'] })).json).toMatchObject({ files: 0, skipped: ['Data/blob.dat'] });

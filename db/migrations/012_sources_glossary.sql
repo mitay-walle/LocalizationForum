@@ -1,4 +1,4 @@
--- Дополнительные оригиналы не участвуют в голосовании и экспорте.
+-- Additional sources do not participate in voting.
 create table string_sources (
   string_id bigint not null references strings(id) on delete cascade,
   lang text not null,

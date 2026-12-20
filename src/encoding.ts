@@ -1,5 +1,5 @@
-// Кодировки файлов на сервере: проверка имени, текст → байты (iconv-lite, чистый JS), проверка представимости символов.
-// Определение кодировки по байтам делает браузер при загрузке (site/encoding.js); список ниже должен совпадать с ним.
+// Validate encodings, convert file bytes and report unsupported characters.
+// The browser detects source encodings before upload.
 import iconv from 'iconv-lite';
 
 export const ENCODINGS = [
@@ -15,7 +15,7 @@ export const isUnicode = (enc: string) => enc.startsWith('utf-');
 const BOM: Record<string, number[]> = { 'utf-8-bom': [0xef, 0xbb, 0xbf], 'utf-16le-bom': [0xff, 0xfe], 'utf-16be-bom': [0xfe, 0xff] };
 const ICONV: Record<string, string> = { 'utf-8': 'utf8', 'utf-8-bom': 'utf8', 'utf-16le-bom': 'utf16le', 'utf-16be-bom': 'utf16be' };
 
-/** Текст → байты файла в кодировке (с BOM, если он часть кодировки). */
+/** Encode text and prepend a BOM when required. */
 export function encodeText(text: string, enc: string): Uint8Array {
   const body = iconv.encode(text, ICONV[enc] ?? enc);
   const bom = BOM[enc];
@@ -26,35 +26,35 @@ export function encodeText(text: string, enc: string): Uint8Array {
   return out;
 }
 
-/** Байты → текст (BOM снимается). Нужен тестам и импорту из репо игры. */
+/** Decode file bytes and strip the BOM for imports and tests. */
 export function decodeBytes(bytes: Uint8Array, enc: string): string {
   const bom = BOM[enc];
   const body = bom && bom.every((b, i) => bytes[i] === b) ? bytes.subarray(bom.length) : bytes;
   return iconv.decode(Buffer.from(body), ICONV[enc] ?? enc);
 }
 
-/** Символы текста, которые нельзя записать в кодировке (для юникодных — пусто). Уникальные, по порядку появления. */
+/** Find characters that fail an encoding round trip. */
 export function unrepresentable(text: string, enc: string): string[] {
   if (isUnicode(enc)) return [];
   const bad: string[] = [];
   for (const ch of new Set(Array.from(text))) {
-    if (ch.charCodeAt(0) < 0x80) continue; // ASCII есть во всех поддерживаемых кодировках
+    if (ch.charCodeAt(0) < 0x80) continue; // All supported encodings cover ASCII.
     if (iconv.decode(iconv.encode(ch, enc), enc) !== ch) bad.push(ch);
   }
   return bad;
 }
 
-/** Атрибут encoding в XML-декларации для целевой кодировки. */
+/** XML declaration name for the output encoding. */
 export const xmlEncodingName = (enc: string) => (enc.startsWith('utf-8') ? 'utf-8' : enc.startsWith('utf-16') ? 'utf-16' : enc);
 
-/** Привести encoding="…" в XML-декларации (если она есть) к целевой кодировке. */
+/** Update an existing XML declaration to match the output encoding. */
 export function fixXmlDeclaration(content: string, enc: string): string {
   return content.replace(/^(﻿?<\?xml\b[^?]*?\bencoding\s*=\s*)(["'])([^"']*)\2/, (m, head, q, old) => old.toLowerCase() === xmlEncodingName(enc) ? m : `${head}${q}${xmlEncodingName(enc)}${q}`);
 }
 
 /**
- * Характерные буквы языков — чтобы предупредить, что выбранная кодировка не подходит языку перевода.
- * Для языков вне списка проверки нет.
+ * Use representative letters to flag encodings unsuited to a language.
+ * Skip this check for languages without samples.
  */
 export const LANG_SAMPLES: Record<string, string> = {
   ru: 'абвгдеёжзийклмнопрстуфхцчшщъыьэюяЁЯ', uk: 'абвгґдеєжзиіїйклмнопрстуфхцчшщьюяҐЄІЇ', be: 'абвгдеёжзійклмнопрстуўфхцчшыьэюяЎ',
@@ -67,7 +67,7 @@ export const LANG_SAMPLES: Record<string, string> = {
   ko: '한국어가나다', vi: 'ăâđêôơưạảấ', ar: 'ابتثجحخدذر', he: 'אבגדהוזחטי', fa: 'ابپتثجچحخ', th: 'กขคงจฉ', hi: 'अआइईउ',
 };
 
-/** Для каждого языка — кодировки, в которых нельзя записать его буквы (предупреждение в настройках). */
+/** List incompatible output encodings for each language. */
 export function encodingSupport(langs: string[]): Record<string, string[]> {
   return Object.fromEntries(
     langs.map((l) => {
@@ -77,7 +77,7 @@ export function encodingSupport(langs: string[]): Record<string, string[]> {
   );
 }
 
-/** Определить кодировку по байтам — как в браузере (site/encoding.js): BOM, корректный UTF-8, иначе windows-1252. */
+/** Keep byte detection consistent with the browser. */
 export function detectEncoding(b: Uint8Array): Encoding {
   if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return 'utf-8-bom';
   if (b[0] === 0xff && b[1] === 0xfe) return 'utf-16le-bom';
@@ -91,8 +91,8 @@ export function detectEncoding(b: Uint8Array): Encoding {
 }
 
 /**
- * Двоичный файл (картинка, звук, архив…), а не текст: нулевой байт в первых 8 КБ (кроме UTF-16 с BOM).
- * Такие файлы не переводятся — хранятся и выгружаются байт в байт. Повторяет site/encoding.js.
+ * Identify binary assets such as images, audio and archives.
+ * Store and export these files unchanged.
  */
 export function looksBinary(b: Uint8Array): boolean {
   if ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)) return false;

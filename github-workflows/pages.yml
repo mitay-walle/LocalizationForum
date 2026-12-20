@@ -1,5 +1,5 @@
-# Публикует site/ на GitHub Pages. Адрес API берётся из переменной репозитория FORUM_API_URL.
-# Один раз: Settings → Pages → Source: GitHub Actions.
+# Publish site/ on GitHub Pages using the configured API host.
+# Select GitHub Actions as the Pages source in repository settings.
 name: Pages
 
 on:

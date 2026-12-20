@@ -1,25 +1,25 @@
 #!/usr/bin/env node
-// Снимок форума только для чтения — для зеркала на GitHub Pages, когда API (Vercel/Neon) недоступен.
-// Node 20+, без зависимостей. Запросы анонимные (их кэширует CDN Vercel), последовательные, с паузой и повторами.
+// Read-only forum snapshot for the GitHub Pages mirror.
+// Requires Node.js 20 or later. Use anonymous requests without dependencies.
 //
-//   FORUM_API=https://localization-forum.vercel.app/api node scripts/snapshot.mjs [выходная папка = site/data]
-//   (или FORUM_API_URL=https://localization-forum.vercel.app — без /api)
+//   FORUM_API=https://localization-forum.vercel.app/api node scripts/snapshot.mjs
+//   Alternatively set FORUM_API_URL=https://localization-forum.vercel.app
 //
-// Структура (минифицированный JSON, те же ответы, что отдаёт API анониму):
+// Store minified JSON using the same response shapes as the live API.
 //   meta.json                                  {generatedAt, api, games}
 //   games.json                                 GET /games
 //   formats.json                               GET /formats
 //   games/<slug>.json                          GET /games/:slug
 //   games/<slug>/files/<lang>.json             GET /games/:slug/files?lang=
 //   games/<slug>/credits/<lang>.json           GET /games/:slug/credits?lang=
-//   games/<slug>/strings/<lang>/<page>.json    GET /games/:slug/strings?lang=&filter=all&page=  (с total и pageSize)
+//   games/<slug>/strings/<lang>/<page>.json holds one page of translated strings.
 //
-// Снимок пишется во временную папку и подменяет старый только целиком. При ошибке — код выхода 1:
-// шаг workflow падает, и на Pages остаётся прошлая (рабочая) публикация.
+// Build in a temporary directory and replace the old snapshot only on success.
+// If the workflow fails, Pages retains the previous deployment.
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-// FORUM_API — адрес с /api; FORUM_API_URL — адрес сайта API без /api (как в переменной репозитория для config.js)
+// FORUM_API includes /api. FORUM_API_URL is the host.
 const API = (
   process.env.FORUM_API ||
   (process.env.FORUM_API_URL ? process.env.FORUM_API_URL.replace(/\/$/, '') + '/api' : 'https://localization-forum.vercel.app/api')
@@ -37,12 +37,12 @@ async function get(path) {
     try {
       const res = await fetch(API + path, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30_000) });
       if (res.ok) return await res.json();
-      // 4xx (кроме 429) повторять бессмысленно
+      // Only retry HTTP 429 among client errors.
       if (res.status < 500 && res.status !== 429) throw Object.assign(new Error(`${path}: HTTP ${res.status}`), { fatal: true });
       throw new Error(`${path}: HTTP ${res.status}`);
     } catch (e) {
       if (e.fatal || attempt >= 4) throw e;
-      console.warn(`повтор ${attempt}: ${e.message}`);
+      console.warn(`retry ${attempt}: ${e.message}`);
       await sleep(1000 * 2 ** attempt);
     }
   }
@@ -83,9 +83,9 @@ try {
   await rm(OUT, { recursive: true, force: true });
   await mkdir(dirname(OUT), { recursive: true });
   await rename(TMP, OUT);
-  console.log(`Снимок готов: ${OUT} — игр ${games.length}, строк ${strings}, запросов ${requests}`);
+  console.log(`Snapshot saved to ${OUT} — ${games.length} games, ${strings} strings, ${requests} requests`);
 } catch (e) {
   await rm(TMP, { recursive: true, force: true });
-  console.error(`✖ Снимок не получен: ${e.message}`);
+  console.error(`✖ Snapshot failed: ${e.message}`);
   process.exit(1);
 }

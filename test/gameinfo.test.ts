@@ -1,4 +1,4 @@
-// Об игре (описание, ссылки, обложка) и добавление/удаление языков. Настоящий Postgres (TEST_DATABASE_URL, база очищается).
+// Game metadata, cover art, links and language management.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -48,7 +48,7 @@ describe.skipIf(!url)('game info and languages', async () => {
     expect(await bad({ links: 'https://x.test' })).toBe(400);
     expect(await bad({ cover_url: 'data:image/png;base64,AAAA' })).toBe(400);
     expect(await bad({ description: 'x'.repeat(5001) })).toBe(400);
-    expect((await call('GET', '/games')).json.games).toEqual([]); // ничего не создалось
+    expect((await call('GET', '/games')).json.games).toEqual([]); // No game was created.
 
     const desc = 'Стелс-головоломка.\n<b>не HTML</b> ' + 'д'.repeat(400);
     const r = await call('POST', '/games', owner, { ...base, description: desc, links: [steam, { kind: 'site', url: 'http://gunpointgame.com', title: 'Официальный сайт' }] });
@@ -56,7 +56,7 @@ describe.skipIf(!url)('game info and languages', async () => {
     const g = (await call('GET', '/games/info')).json.game;
     expect(g).toMatchObject({ description: desc, cover_url: null, links: [steam, { kind: 'site', url: 'http://gunpointgame.com', title: 'Официальный сайт' }] });
     const list = (await call('GET', '/games')).json.games[0];
-    expect(list.description).toHaveLength(300); // на главной — коротко
+    expect(list.description).toHaveLength(300); // Show a shorter summary on the home page.
     expect(list).toMatchObject({ cover_url: null, links: [steam, expect.anything()] });
   });
 
@@ -65,7 +65,7 @@ describe.skipIf(!url)('game info and languages', async () => {
     expect((await call('POST', '/games/info/settings', owner, { cover_url: 'https://cdn.test/c.jpg' })).status).toBe(200);
     let g = (await call('GET', '/games/info')).json.game;
     expect(g.cover_url).toBe('https://cdn.test/c.jpg');
-    expect(g.links).toHaveLength(2); // не трогали
+    expect(g.links).toHaveLength(2); // Keep unspecified fields.
     expect(g.description).toContain('Стелс');
     expect((await call('POST', '/games/info/settings', owner, { links: [{ kind: 'gog', url: 'https://gog.com/x' }] })).status).toBe(200);
     expect((await call('POST', '/games/info/settings', owner, { links: [{ kind: 'gog', url: 'not a url' }] })).status).toBe(400);
@@ -76,11 +76,11 @@ describe.skipIf(!url)('game info and languages', async () => {
 
   it('languages: add, remove, refuse removing a language with approved strings unless force', async () => {
     await call('POST', '/games/info/source', owner, { files: [{ path: 'en.json', content: JSON.stringify({ a: 'Hello', b: 'Bye' }) }] });
-    expect((await call('POST', '/games/info/settings', owner, { languages: ['ru', 'en'] })).status).toBe(400); // язык оригинала
+    expect((await call('POST', '/games/info/settings', owner, { languages: ['ru', 'en'] })).status).toBe(400); // Source language
     expect((await call('POST', '/games/info/settings', owner, { languages: ['ru', 'bad code'] })).status).toBe(400);
     expect((await call('POST', '/games/info/settings', owner, { languages: ['ru', 'uk', 'pt-BR'] })).status).toBe(200);
     expect((await call('GET', '/games/info')).json.game.languages).toEqual(['ru', 'uk', 'pt-BR']);
-    // язык без утверждённых строк убирается сразу
+    // Hide a language immediately when it has no approvals.
     expect((await call('POST', '/games/info/settings', owner, { languages: ['ru', 'uk'] })).status).toBe(200);
 
     const s = (await call('GET', '/games/info/strings?lang=uk')).json.strings[0];
@@ -91,7 +91,7 @@ describe.skipIf(!url)('game info and languages', async () => {
     expect((await call('GET', '/games/info')).json.game.languages).toEqual(['ru', 'uk']);
     expect((await call('POST', '/games/info/settings', owner, { languages: ['ru'], force: true })).status).toBe(200);
     expect((await call('GET', '/games/info')).json.game.languages).toEqual(['ru']);
-    // вернули язык — перевод на месте
+    // Restoring the language restores its translations.
     expect((await call('POST', '/games/info/settings', owner, { languages: ['ru', 'uk'] })).status).toBe(200);
     expect((await call('GET', '/games/info')).json.stats.find((x: any) => x.lang === 'uk').approved).toBe(1);
   });

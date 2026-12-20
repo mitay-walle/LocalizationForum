@@ -1,10 +1,10 @@
-// Применяет db/migrations/*.sql по порядку. Запускается при каждом деплое на Vercel (vercel-build).
+// Apply db/migrations/*.sql in order.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { closeDb, db } from '../src/db.js';
 
 if (!process.env.DATABASE_URL) {
-  console.log('DATABASE_URL не задан — миграции пропущены');
+  console.log('DATABASE_URL is unset. Skipping migrations.');
   process.exit(0);
 }
 

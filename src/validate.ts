@@ -1,6 +1,6 @@
 /**
- * Проверки варианта перевода: сохранность плейсхолдеров/тегов и правила языка.
- * error — вариант не принимается; warn — принимается, но показываем предупреждение.
+ * Check placeholders, markup and language rules.
+ * Errors block submissions. Warnings are advisory.
  */
 
 export interface Rule {
@@ -24,20 +24,20 @@ export interface Issue {
   message: string;
 }
 
-// {0}, {PAWN_label}, {PAWN_gender ? он : она} → нормализуем до {ИМЯ}; текст внутри условий переводится.
+// Normalize conditional expressions to the variable name and allow translated branches.
 const BRACE = /\{([A-Za-z0-9_]+)[^{}]*\}/g;
 // printf: %s %d %1$s %.2f %%
 const PRINTF = /%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifuxXeEgGc@]/g;
-// разметка: <color=#fff>, </color>, <b>, <br/>, [b], [/url]
+// Markup includes HTML-like tags and bracketed codes.
 const TAG = /<\/?[A-Za-z][A-Za-z0-9_-]*(?:[= ][^<>]*)?\/?>|\[\/?[A-Za-z]+(?:=[^\]]*)?\]/g;
-// литеральные экранированные последовательности, как в RimWorld: \n
+// Literal escape sequences such as RimWorld line breaks.
 const ESCAPE = /\\[nt]/g;
 
 function tokens(text: string, zan: boolean): Map<string, number> {
   const out = new Map<string, number>();
   const add = (t: string) => out.set(t, (out.get(t) ?? 0) + 1);
   if (zan) {
-    // Внутри тега переводится подпись. Код и наличие подписи сохраняются.
+    // Preserve the tag code and whether it has a label. Allow the label to change.
     text = text.replace(/\{(\d*)\*([^{}]*)\}|\{\d+\}|~+/g, (tag, code, label) => {
       if (code === undefined) {
         add(tag);
@@ -48,7 +48,7 @@ function tokens(text: string, zan: boolean): Map<string, number> {
     });
     for (const m of text.matchAll(/[{}]|\d+(?:[.,]\d+)?(?:\s*%)?/g))
       add(m[0].replace(/\s+%$/, '%').replace(',', '.'));
-    // «80% slower» не содержит спецификатора printf.
+    // A phrase like "80% slower" has no printf placeholder.
     text = text.replace(/(?<=\d)%(?=\s)/g, ' ');
     if (/^<[^<>]+>$/.test(text.trim())) text = text.replace(/[<>]/g, '');
   } else {
@@ -73,11 +73,11 @@ export function checkPlaceholders(source: string, translation: string, zan = fal
   const cosmetic = (t: string) => optional.has(t) || (zan && /^~+$/.test(t));
   for (const [t, n] of src) {
     const have = dst.get(t) ?? 0;
-    if (have < n) issues.push({ level: t === '\\n' || cosmetic(t) ? 'warn' : 'error', message: `Не хватает ${t}${n > 1 ? ` (нужно ${n}, есть ${have})` : ''}` });
+    if (have < n) issues.push({ level: t === '\\n' || cosmetic(t) ? 'warn' : 'error', message: `Missing ${t}${n > 1 ? ` (expected ${n}, found ${have})` : ''}` });
   }
   for (const [t, n] of dst) {
-    if (!src.has(t)) issues.push({ level: cosmetic(t) ? 'warn' : 'error', message: `Лишний ${t}, его нет в оригинале` });
-    else if (n > (src.get(t) ?? 0) && t !== '\\n') issues.push({ level: zan && !cosmetic(t) ? 'error' : 'warn', message: `${t} встречается больше раз, чем в оригинале` });
+    if (!src.has(t)) issues.push({ level: cosmetic(t) ? 'warn' : 'error', message: `Extra ${t} is absent from the source` });
+    else if (n > (src.get(t) ?? 0) && t !== '\\n') issues.push({ level: zan && !cosmetic(t) ? 'error' : 'warn', message: `${t} occurs more often than in the source` });
   }
   return issues;
 }
@@ -89,7 +89,7 @@ export function checkRules(translation: string, rules: Rule[] = []): Issue[] {
     try {
       re = new RegExp(r.pattern, r.flags ?? 'u');
     } catch {
-      continue; // кривое правило в rules/*.json не должно ломать отправку
+      continue; // Ignore malformed rules so one bad expression cannot block submissions.
     }
     if (re.test(translation)) issues.push({ level: r.level ?? 'warn', message: r.message });
   }
@@ -98,9 +98,9 @@ export function checkRules(translation: string, rules: Rule[] = []): Issue[] {
 
 export function validateVariant(source: string, translation: string, rules: Rule[] = [], format?: string | null, markup: MarkupRule[] = [], key = ''): Issue[] {
   const text = translation;
-  if (!text.trim()) return [{ level: 'error', message: 'Пустой перевод' }];
-  if (text.length > 10000) return [{ level: 'error', message: 'Слишком длинный текст' }];
+  if (!text.trim()) return [{ level: 'error', message: 'Translation is empty' }];
+  if (text.length > 10000) return [{ level: 'error', message: 'Translation is too long' }];
   const issues = [...checkPlaceholders(source, text, format === 'zanzarah', markup, key), ...checkRules(text, rules)];
-  if (text !== text.trim()) issues.push({ level: 'warn', message: 'Пробелы в начале или в конце строки' });
+  if (text !== text.trim()) issues.push({ level: 'warn', message: 'Leading or trailing whitespace' });
   return issues;
 }

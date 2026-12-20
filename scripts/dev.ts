@@ -1,4 +1,4 @@
-// Локальная разработка: API + сайт на одном порту.  npm run dev → http://localhost:3000
+// Serve the API and website on one port during development.
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
@@ -7,7 +7,7 @@ import { root as api } from '../src/server.js';
 try {
   process.loadEnvFile('.env');
 } catch {
-  // .env необязателен
+  // The .env file is optional.
 }
 
 const root = new Hono();

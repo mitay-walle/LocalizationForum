@@ -1,11 +1,11 @@
-/** Строка, извлечённая из файла игры. */
+/** A string extracted from a game file. */
 export interface ParsedString {
   key: string;
   source: string;
   context?: string;
 }
 
-/** Строка для записи перевода обратно в файл. */
+/** A translation ready to serialize. */
 export interface OutString {
   key: string;
   source: string;
@@ -15,14 +15,14 @@ export interface OutString {
 export interface Format {
   id: string;
   /**
-   * Файл нельзя собрать только из строк (например, номера строк — это ссылки переходов).
-   * Тогда форум хранит оригинал файла целиком, а serialize получает его и ВСЕ строки файла
-   * (непереведённые — с текстом оригинала).
+   * Some formats require the entire file to preserve references and structure.
+   * For those formats serialize receives the original plus all strings,
+   * including source text for untranslated entries.
    */
   skeleton?: boolean;
-  /** Дополнительные проверки текста перевода, специфичные для формата. */
+  /** Optional format-specific checks. */
   validate?(text: string): string[];
-  /** Какие файлы из source/ этот формат забирает (путь с прямыми слэшами, относительно source/). */
+  /** Match a path relative to source/ with forward slashes. */
   matches(path: string): boolean;
   parse(path: string, content: string): ParsedString[];
   serialize(path: string, strings: OutString[], original?: string): string;

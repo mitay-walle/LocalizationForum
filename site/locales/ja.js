@@ -282,7 +282,7 @@ export default {
   'copy.done': 'コピーしました',
   'copy.failed': 'コピーできませんでした — テキストを手動で選択してください',
 
-  // баны и лимиты
+  // Bans and limits
   "ban.game": "このゲームで利用停止中です。",
   "ban.global": "フォーラム全体で利用停止中です。",
   "ban.reason": "理由：{reason}",
@@ -314,7 +314,7 @@ export default {
   "bans.purged": "削除した訳：{variants}、投票：{votes}",
   "bans.removed": "BAN を解除しました",
 
-  // об игре, обзор, выбор языков
+  // Game overview and languages
   "info.title": "ゲームについて",
   "info.description": "説明",
   "info.descriptionPh": "ゲームの紹介を数文で：ジャンル、ストーリー、魅力など",
@@ -357,13 +357,13 @@ export default {
   "ov.noCredits": "承認済みの翻訳はまだありません。",
   "set.forceHint": "それでも言語を外すには、もう一度「保存」を押してください。",
 
-  // сохранённая копия (сервер недоступен)
+  // Offline snapshot
   "snap.banner": "サーバーに接続できません — {date} 時点の保存コピーを表示しています（閲覧のみ）。",
   "snap.readOnly": "現在はサイトの保存コピーのみ利用できます — 変更はできません。",
   "snap.unavailable": "保存コピーにはこの内容がありません。",
   "snap.retry": "再試行",
 
-  // публикация выбранных языков
+  // Publish selected languages
   "pub.langs": "公開する言語",
   "pub.others": "リポジトリ内のほかの言語は変更されません。",
   "pub.chooseLang": "言語を 1 つ以上選んでください",
@@ -376,7 +376,7 @@ export default {
   "pub.res.error": "{lang}：{error}",
   "pub.res.committed": "{lang}：リポジトリを更新しました",
 
-  // кодировки файлов
+  // File encodings
   "enc.title": "ファイルのエンコーディング",
   "enc.help": "原文のエンコーディングはアップロード時に判定されます。翻訳先の言語ごとに「原文と同じ」のままにするか、別のものを選べます（原文のエンコーディングに必要な文字がない場合は UTF-8 など）。",
   "enc.originals": "原文：{list}",
@@ -390,7 +390,7 @@ export default {
   "enc.detected": "アップロードしたファイルのエンコーディング：{list}",
   "enc.output": "出力エンコーディング：{enc}",
 
-  // ревизии перевода
+  // Translation revisions
   "rev.label": "リビジョン {n}",
   "rev.help": "翻訳のリビジョン番号。新しいリビジョンではすべての承認が外れ、翻訳を承認し直します。",
   "rev.new": "新しいリビジョン",
@@ -403,7 +403,7 @@ export default {
   "rev.undo": "新しいリビジョン",
   "rev.wasApproved": "リビジョン {n} で承認済み",
 
-  // форматы файлов по расширению
+  // Extension mappings
   "new.formatAuto": "原文をアップロードすると、各ファイルの形式が拡張子で選ばれます（.xml → RimWorld、.json → JSON、.gpc → Gunpoint、.txt → テキスト、その他はそのままコピー）。ゲームの設定で変更できます。",
   "fmap.title": "ファイル形式",
   "fmap.help": "形式はファイルの拡張子で選ばれます。新しい拡張子はアップロード時に自動で割り当てられます。「翻訳しない」はファイル（画像・音声・設定）を変更せずに翻訳へ含めます。形式を変えたら「形式に従ってテキストを再解析」を押してください。キーと原文が変わっていない承認済み翻訳は残ります。",
@@ -430,7 +430,7 @@ export default {
   "fmap.assigned": "新しい拡張子: {list}",
   "fmap.rawNotice": "{list} に合う形式が見つかりません — これらのファイルは翻訳されず、そのままコピーされます。上の「ファイル形式」で選べます。",
 
-  // оригинальные файлы: список, удаление в корзину, возврат
+  // Original files and trash
   "orig.title": "元ファイル",
   "orig.help": "アップロード済みのゲーム原文。削除したファイルは {days} 日間ごみ箱に残ります。文字列は非表示になり、候補と承認済み翻訳は保持され、ファイルと一緒に戻ります。",
   "orig.filter": "パスまたは形式で絞り込み",

@@ -1,20 +1,20 @@
 import type { Format, OutString, ParsedString } from './types.js';
 
 /**
- * Настраиваемый построчный формат — описывается данными (JSON), без кода.
- * Подходит для .gpc (Gunpoint), .properties / .ini / .lang (key=value), .txt со строкой на реплику и т.п.
+ * Define a line format using data.
+ * Examples include Gunpoint scripts, properties, INI files and plain text.
  *
  *   {
- *     "extensions": [".gpc"],                  // какие файлы брать
- *     "mode": "lines",                         // lines — ключ = номер строки; keyValue — ключ из группы (?<key>)
- *     "text": "^(?<text>.*)$",                 // какая часть строки переводится (группа text); по умолчанию вся строка
- *     "skip": ["^\\s*$", "^\\d+$"],            // строки, которые никогда не переводятся
- *     "contextLine": "^(?<label>[A-Za-z ]+):$",// строка-заголовок: не переводится, становится контекстом следующих
- *     "comment": "^\\s*[#;]"                   // комментарии (не переводятся)
+ *     "extensions": [".gpc"],                  // file suffixes
+ *     "mode": "lines",                         // parsing mode
+ *     "text": "^(?<text>.*)$",                 // capture the translatable part
+ *     "skip": ["^\\s*$", "^\\d+$"],            // ignore matching lines
+ *     "contextLine": "^(?<label>[A-Za-z ]+):$",// speaker or context
+ *     "comment": "^\\s*[#;]"                   // comments
  *   }
  *
- * Файл всегда собирается поверх оригинала: меняется только участок группы text,
- * остальные байты (пустые строки, номера, разделители, CRLF) остаются как были.
+ * Rebuild the file by changing only the captured text.
+ * Keep blank lines, line numbers, separators and line endings intact.
  */
 export interface LinesConfig {
   extensions: string[];
@@ -34,13 +34,13 @@ interface Compiled {
 }
 
 function compile(raw: unknown): Compiled {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Конфиг формата — JSON-объект');
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The format configuration must be a JSON object');
   const cfg = raw as LinesConfig;
   if (!Array.isArray(cfg.extensions) || !cfg.extensions.length || cfg.extensions.some((e) => typeof e !== 'string' || !/^\.[\w.-]+$/.test(e)))
-    throw new Error('extensions: список расширений вида [".gpc", ".txt"]');
-  if (cfg.mode !== 'lines' && cfg.mode !== 'keyValue') throw new Error('mode: "lines" или "keyValue"');
+    throw new Error('Provide an array of extensions such as [".gpc", ".txt"]');
+  if (cfg.mode !== 'lines' && cfg.mode !== 'keyValue') throw new Error('mode: "lines" or "keyValue"');
   const re = (name: string, src: unknown, flags = 'd') => {
-    if (typeof src !== 'string') throw new Error(`${name}: строка с регулярным выражением`);
+    if (typeof src !== 'string') throw new Error(`${name} must be a regular expression string`);
     try {
       return new RegExp(src, flags);
     } catch (e) {
@@ -48,11 +48,11 @@ function compile(raw: unknown): Compiled {
     }
   };
   const text = re('text', cfg.text ?? (cfg.mode === 'keyValue' ? '^\\s*(?<key>[^=\\s]+)\\s*=\\s?(?<text>.*)$' : '^(?<text>.*\\S.*)$'));
-  if (!/\(\?<text>/.test(text.source)) throw new Error('text: нужна именованная группа (?<text>…)');
-  if (cfg.mode === 'keyValue' && !/\(\?<key>/.test(text.source)) throw new Error('text: для keyValue нужна группа (?<key>…)');
-  if (cfg.skip !== undefined && !Array.isArray(cfg.skip)) throw new Error('skip: список регулярных выражений');
+  if (!/\(\?<text>/.test(text.source)) throw new Error('The text expression needs a named group (?<text>…)');
+  if (cfg.mode === 'keyValue' && !/\(\?<key>/.test(text.source)) throw new Error('The keyValue mode requires a (?<key>…) group');
+  if (cfg.skip !== undefined && !Array.isArray(cfg.skip)) throw new Error('Provide an array of regular expressions for skip');
   const contextLine = cfg.contextLine ? re('contextLine', cfg.contextLine) : undefined;
-  if (contextLine && !/\(\?<label>/.test(contextLine.source)) throw new Error('contextLine: нужна группа (?<label>…)');
+  if (contextLine && !/\(\?<label>/.test(contextLine.source)) throw new Error('The contextLine expression needs a (?<label>…) group');
   return {
     cfg,
     text,
@@ -62,7 +62,7 @@ function compile(raw: unknown): Compiled {
   };
 }
 
-/** Проверить конфиг; бросает понятную ошибку. */
+/** Validate the configuration and report actionable errors. */
 export function validateLinesConfig(raw: unknown): LinesConfig {
   return compile(raw).cfg;
 }
@@ -96,7 +96,7 @@ function scan(c: Compiled, content: string): { hits: Hit[]; lines: string[]; eol
     if (!key) return;
     const n = (seen.get(key) ?? 0) + 1;
     seen.set(key, n);
-    if (n > 1) key = `${key}#${n}`; // повторяющийся ключ в одном файле
+    if (n > 1) key = `${key}#${n}`; // Disambiguate duplicate keys within a file.
     hits.push({ line: i, key, start: span[0], end: span[1], source: m.groups.text, context: label });
   });
   return { hits, lines, eol, bom };
@@ -115,7 +115,7 @@ export function makeLinesFormat(id: string, raw: unknown): Format {
     serialize(_path, strings: OutString[], original = '') {
       const { hits, lines, eol, bom } = scan(c, original);
       const byKey = new Map(strings.map((s) => [s.key, s.text]));
-      // Заменяем с конца строки, чтобы смещения не поехали (на строке может быть только одно совпадение, но на всякий случай)
+      // Replace from the end to keep earlier offsets stable.
       for (const h of [...hits].reverse()) {
         const t = byKey.get(h.key);
         if (t === undefined) continue;
@@ -126,20 +126,20 @@ export function makeLinesFormat(id: string, raw: unknown): Format {
     },
     validate(text) {
       const issues: string[] = [];
-      if (/[\r\n]/.test(text)) issues.push('В этом формате перевод должен быть в одну строку');
+      if (/[\r\n]/.test(text)) issues.push('This format requires a single line of text');
       if (c.skip.some((r) => r.test(text)) || c.contextLine?.test(text) || c.comment?.test(text))
-        issues.push('Такая строка будет воспринята не как текст (совпадает с правилами skip / contextLine / comment формата)');
+        issues.push('This text matches a skip, contextLine or comment rule and would be ignored');
       return issues;
     },
   };
 }
 
-/** Готовые пресеты, которые сразу появляются в списке форматов. */
+/** Presets available without additional configuration. */
 export const LINE_PRESETS: { slug: string; title: string; config: LinesConfig }[] = [
   {
     slug: 'gunpoint',
-    title: 'Gunpoint — диалоги .gpc',
-    // END SCENE — служебная команда сценария (есть в каждом файле), её переводить нельзя
+    title: 'Gunpoint dialogue (.gpc)',
+    // END SCENE is a script command and must stay unchanged.
     config: { extensions: ['.gpc'], mode: 'lines', skip: ['^\\s*$', '^\\d+\\s*$', '^END SCENE\\s*$'], contextLine: '^(?<label>[A-Za-z][A-Za-z ]*):\\s*$' },
   },
   {
@@ -149,7 +149,7 @@ export const LINE_PRESETS: { slug: string; title: string; config: LinesConfig }[
   },
   {
     slug: 'plain-lines',
-    title: 'Текст: одна строка — одна реплика (.txt)',
+    title: 'Plain text, one entry per line (.txt)',
     config: { extensions: ['.txt'], mode: 'lines', skip: ['^\\s*$'] },
   },
 ];

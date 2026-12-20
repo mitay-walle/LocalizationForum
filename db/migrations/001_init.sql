@@ -1,4 +1,4 @@
--- Пользователи (вход только через GitHub)
+-- GitHub user accounts
 create table users (
   id          bigserial primary key,
   github_id   bigint unique not null,
@@ -9,7 +9,7 @@ create table users (
 );
 create index users_login_idx on users (lower(login));
 
--- Игры (одна игра = один репо, языки в папках)
+-- Games and their translation repositories
 create table games (
   id           bigserial primary key,
   slug         text unique not null,
@@ -23,16 +23,16 @@ create table games (
   updated_at   timestamptz not null default now()
 );
 
--- Исходные строки. Ключ уникален в пределах файла.
+-- Source keys are unique within each file.
 create table strings (
   id           bigserial primary key,
   game_id      bigint not null references games(id) on delete cascade,
-  file         text not null,               -- путь относительно source/
+  file         text not null,               -- Path relative to source/
   key          text not null,
   source       text not null,
   context      text,
   source_hash  text not null,
-  position     int not null default 0,      -- порядок в файле
+  position     int not null default 0,      -- File order
   removed      boolean not null default false,
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
@@ -40,7 +40,7 @@ create table strings (
 );
 create index strings_game_file_idx on strings (game_id, file, position);
 
--- Предложенные варианты перевода
+-- Proposed translations
 create table variants (
   id          bigserial primary key,
   string_id   bigint not null references strings(id) on delete cascade,
@@ -52,7 +52,7 @@ create table variants (
 );
 create index variants_string_lang_idx on variants (string_id, lang);
 
--- Голоса: один пользователь — один голос за вариант
+-- Each user can vote only once per variant.
 create table votes (
   variant_id  bigint not null references variants(id) on delete cascade,
   user_id     bigint not null references users(id) on delete cascade,
@@ -60,19 +60,19 @@ create table votes (
   primary key (variant_id, user_id)
 );
 
--- Утверждённый перевод строки на язык
+-- Approved translation per string and language
 create table approved (
   string_id     bigint not null references strings(id) on delete cascade,
   lang          text not null,
   text          text not null,
   variant_id    bigint references variants(id) on delete set null,
-  source_hash   text not null,               -- если отличается от strings.source_hash — перевод устарел
+  source_hash   text not null,               -- A mismatch with strings.source_hash means the translation is stale.
   moderator_id  bigint references users(id) on delete set null,
   approved_at   timestamptz not null default now(),
   primary key (string_id, lang)
 );
 
--- Модераторы игры. lang = '*' — все языки игры.
+-- Game moderators with lang = '*' cover every language.
 create table moderators (
   game_id  bigint not null references games(id) on delete cascade,
   lang     text not null,
@@ -80,5 +80,5 @@ create table moderators (
   primary key (game_id, lang, user_id)
 );
 
--- Когда последний раз дёргали repository_dispatch (антидребезг)
+-- Last repository_dispatch time for this game
 alter table games add column dispatched_at timestamptz;

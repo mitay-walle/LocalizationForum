@@ -1,8 +1,8 @@
-# Публикует site/ на GitHub Pages вместе со снимком данных форума (site/data/) — это зеркало
-# только для чтения: если API на Vercel недоступен, сайт сам переключается на снимок.
-# Адрес API — переменная репозитория FORUM_API_URL (без /api). Один раз: Settings → Pages → Source: GitHub Actions.
-# Снимок обновляется при каждом push в site/ и раз в сутки. Если снимок не удался, шаг падает
-# и на Pages остаётся прошлая публикация.
+# Publish site/ and a public snapshot on GitHub Pages.
+# The snapshot provides read-only browsing during API outages.
+# Set the repository variable FORUM_API_URL to the API host.
+# Refresh on site changes and once a day. If snapshot creation fails,
+# Pages continues serving the previous deployment.
 name: Pages
 
 on:
@@ -37,7 +37,7 @@ jobs:
         env:
           FORUM_API_URL: ${{ vars.FORUM_API_URL }}
         run: node -e "require('fs').writeFileSync('site/config.js', 'window.FORUM_API = ' + JSON.stringify(process.env.FORUM_API_URL || '') + ';\n')"
-      - name: Снимок данных форума (зеркало только для чтения)
+      - name: Build a read-only forum snapshot
         env:
           FORUM_API_URL: ${{ vars.FORUM_API_URL }}
         run: node scripts/snapshot.mjs site/data

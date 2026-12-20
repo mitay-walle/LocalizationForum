@@ -1,6 +1,6 @@
--- Корзина удалённых оригиналов: удалённый файл можно вернуть (POST /games/:slug/source/restore) в течение 30 дней.
--- Строки удалённого файла помечаются removed (как при пропаже файла из полной загрузки) — варианты и утверждения
--- остаются в БД и возвращаются вместе с файлом. Старше 30 дней — чистятся при следующем удалении.
+-- Keep deleted originals in the trash for 30 days.
+-- Mark their strings as removed and retain variants and approvals
+-- so that restoring a file also restores its translations.
 create table source_files_trash (
   game_id     bigint not null references games(id) on delete cascade,
   path        text not null,

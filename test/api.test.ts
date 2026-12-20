@@ -1,4 +1,4 @@
-// Интеграционный тест API на настоящем Postgres. Нужен TEST_DATABASE_URL (база будет очищена!).
+// Integration tests reset the PostgreSQL database at TEST_DATABASE_URL.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -109,27 +109,27 @@ describe.skipIf(!url)('api', async () => {
 
   it('one vote per string+lang: voting for another variant moves the vote', async () => {
     const s = strings.find((x) => x.key === 'BreakRiskMinor') ?? strings.find((x) => x.key !== 'Starving');
-    const text = s.source; // оригинал проходит проверку плейсхолдеров
+    const text = s.source; // The source passes placeholder validation.
     const a = await call('POST', `/strings/${s.id}/variants`, { token: alice, body: { lang: 'ru', text } });
     const b = await call('POST', `/strings/${s.id}/variants`, { token: alice, body: { lang: 'ru', text: text + ' (B)' } });
     expect([a.status, b.status]).toEqual([201, 201]);
     expect((await call('POST', `/variants/${a.json.id}/vote`, { token: bob })).json).toEqual({ votes: 1, mine: true, cleared: [] });
     expect((await call('POST', `/variants/${a.json.id}/vote`, { token: alice })).json).toEqual({ votes: 2, mine: true, cleared: [] });
-    // bob переголосовывает за B — голос с A снимается, голос alice за A остаётся
+    // Bob switches to B, clearing his previous vote.
     expect((await call('POST', `/variants/${b.json.id}/vote`, { token: bob })).json).toEqual({ votes: 1, mine: true, cleared: [a.json.id] });
     const votesOf = async (token: string) =>
       Object.fromEntries((await call('GET', `/games/rw/strings?lang=ru&q=${encodeURIComponent(s.key)}`, { token })).json.strings.find((x: any) => x.id === s.id).variants.map((v: any) => [v.id, [v.votes, v.mine]]));
     expect(await votesOf(bob)).toEqual({ [a.json.id]: [1, false], [b.json.id]: [1, true] });
-    // голос за вариант другой строки не трогает голоса этой строки
+    // Keep votes on other strings.
     const starving = strings.find((x) => x.key === 'Starving');
     const other = (await call('GET', `/games/rw/strings?lang=ru&q=Starving`, { token: bob })).json.strings.find((x: any) => x.id === starving.id).variants[0];
     expect((await call('POST', `/variants/${other.id}/vote`, { token: bob })).json.cleared).toEqual([]);
     expect(await votesOf(bob)).toEqual({ [a.json.id]: [1, false], [b.json.id]: [1, true] });
-    // отмена (как в интерфейсе): снять новый голос и вернуть прежний
+    // Undo by removing the new vote and restoring the previous one.
     await call('DELETE', `/variants/${b.json.id}/vote`, { token: bob });
     expect((await call('POST', `/variants/${a.json.id}/vote`, { token: bob })).json).toEqual({ votes: 2, mine: true, cleared: [] });
     expect(await votesOf(bob)).toEqual({ [a.json.id]: [2, true], [b.json.id]: [0, false] });
-    // убрать за собой, чтобы не влиять на следующие тесты (статистика voting)
+    // Clean up before the next test.
     await call('DELETE', `/variants/${other.id}/vote`, { token: bob });
     await call('DELETE', `/variants/${a.json.id}`, { token: alice });
     await call('DELETE', `/variants/${b.json.id}`, { token: alice });
@@ -142,7 +142,7 @@ describe.skipIf(!url)('api', async () => {
     expect((await call('POST', '/admin/moderators', { token: boss, body: { game: 'rw', lang: 'ru', login: 'alice' } })).status).toBe(200);
     expect((await call('POST', `/strings/${starving.id}/approve`, { token: alice, body: { lang: 'ru', variantId: best.id } })).status).toBe(200);
 
-    // модератор пишет перевод сам, с проверкой
+    // Moderators can submit text directly after validation.
     const label = strings.find((s) => s.key.endsWith('strange_feeling.label'));
     expect((await call('POST', `/strings/${label.id}/approve`, { token: alice, body: { lang: 'ru', text: 'странное ощущение' } })).status).toBe(200);
     const list0 = strings.find((s) => s.key.endsWith('rulesStrings[1]'));
@@ -155,7 +155,7 @@ describe.skipIf(!url)('api', async () => {
     expect(exp.translated).toBe(3);
     const keyed = exp.files.find((f: any) => f.path === 'Core/Keyed/Alerts.xml').content;
     expect(keyed).toContain('<Starving>{PAWN_nameDef} умирает от голода</Starving>');
-    // непереведённые строки выгружаются оригиналом
+    // Untranslated entries retain their source text.
     expect(keyed).toMatch(/<BreakRiskMinor>[^<]+<\/BreakRiskMinor>/);
     const names = exp.files.find((f: any) => f.path.endsWith('Names.xml')).content;
     expect(names).toContain('<li>r_name-&gt;[adj] [noun]</li>\n    <li>adj-&gt;Храбрый</li>\n    <li>noun-&gt;Wolf</li>');
@@ -170,15 +170,15 @@ describe.skipIf(!url)('api', async () => {
     expect(g0.moderates).toEqual({ ru: true });
     expect((await call('GET', '/games/rw', { token: bob })).json.moderates).toEqual({ ru: false });
 
-    // менять этап может только модератор языка
+    // Only moderators can change the language stage.
     expect((await call('POST', '/games/rw/status', { token: bob, body: { lang: 'ru', status: 'review' } })).status).toBe(403);
     expect((await call('POST', '/games/rw/status', { token: alice, body: { lang: 'ru', status: 'bogus' } })).status).toBe(400);
-    expect((await call('POST', '/games/rw/status', { token: alice, body: { lang: 'ru', status: 'review' } })).json).toMatchObject({ ok: true, title: 'Апрув' });
+    expect((await call('POST', '/games/rw/status', { token: alice, body: { lang: 'ru', status: 'review' } })).json).toMatchObject({ ok: true, title: 'Review' });
     expect((await call('GET', '/games')).json.games.find((g: any) => g.slug === 'rw').status).toEqual({ ru: 'review' });
     expect((await call('GET', `/games/rw/strings?lang=ru`)).json.status).toBe('review');
 
-    // апрув: участник не предлагает и не голосует, модератор — может
-    const text = s.source; // оригинал проходит проверку плейсхолдеров
+    // Review prevents ordinary contributions and votes.
+    const text = s.source; // The source passes placeholder validation.
     expect((await call('POST', `/strings/${s.id}/variants`, { token: bob, body: { lang: 'ru', text } })).status).toBe(403);
     expect((await call('POST', `/strings/${s.id}/variants`, { token: bob, body: { lang: 'ru', text, check: true } })).status).toBe(200);
     const v = await call('POST', `/strings/${s.id}/variants`, { token: alice, body: { lang: 'ru', text } });
@@ -189,14 +189,14 @@ describe.skipIf(!url)('api', async () => {
     const files = (await call('GET', '/games/rw/files?lang=ru')).json.files;
     expect(files.every((f: any) => typeof f.voting === 'number')).toBe(true);
 
-    // готово: заморожено для всех
+    // Done locks changes for everyone.
     await call('POST', '/games/rw/status', { token: alice, body: { lang: 'ru', status: 'done' } });
     expect((await call('DELETE', `/strings/${s.id}/approve?lang=ru`, { token: alice })).status).toBe(403);
     expect((await call('POST', `/strings/${s.id}/variants`, { token: alice, body: { lang: 'ru', text: text + ' ' } })).status).toBe(403);
     expect((await call('DELETE', `/variants/${v.json.id}`, { token: alice })).status).toBe(403);
     expect((await call('DELETE', `/variants/${v.json.id}/vote`, { token: alice })).status).toBe(403);
 
-    // назад к групповому переводу — всё снова открыто
+    // Reopening enables contributions again.
     await call('POST', '/games/rw/status', { token: alice, body: { lang: 'ru', status: 'open' } });
     expect((await call('DELETE', `/strings/${s.id}/approve?lang=ru`, { token: alice })).status).toBe(200);
     expect((await call('DELETE', `/variants/${v.json.id}`, { token: alice })).status).toBe(200);
@@ -250,7 +250,7 @@ describe.skipIf(!url)('api', async () => {
       token: carol,
       body: { files: [{ path: 'en.json', content: JSON.stringify({ menu: { start: 'Start', exit: 'Exit {0}' } }) }, { path: 'x.txt', content: 'ignored' }] },
     });
-    // формат — по расширению: .json (вложенный) → json-nested, .txt → построчный plain-lines
+    // Detect nested JSON by extension and sample.
     expect(up.json).toMatchObject({ added: 3, changed: 0, removed: 0, formats: { '.json': 'json-nested', '.txt': 'plain-lines' } });
 
     const st = await call('POST', '/games/site-game/settings', { token: carol, body: { languages: ['ru', 'uk'], title: 'Site Game 2', rules: { uk: [{ pattern: '[', message: 'x' }] } } });
@@ -266,14 +266,14 @@ describe.skipIf(!url)('api', async () => {
     const exp = (await call('GET', '/games/site-game/export?lang=uk')).json;
     const uk = JSON.parse(exp.files[0].content);
     expect(uk.menu.start).toBe('Почати');
-    expect(Object.keys(uk.menu).length).toBe(2); // вторая строка — оригиналом
+    expect(Object.keys(uk.menu).length).toBe(2); // Keep the second source string.
 
     expect((await call('POST', '/games/site-game/moderators', { token: carol, body: { lang: 'ru', login: 'dave' } })).status).toBe(200);
     expect((await call('GET', '/games/site-game/strings?lang=ru', { token: dave })).json.canModerate).toBe(true);
     expect((await call('GET', '/games/site-game/manage', { token: dave })).status).toBe(403);
     expect((await call('POST', '/games/site-game/moderators', { token: carol, body: { lang: '*', login: 'carol', remove: true } })).status).toBe(422);
 
-    // замена всех исходников: файла, которого нет в paths, больше нет
+    // A full replacement removes missing files.
     const rep = await call('POST', '/games/site-game/source', { token: carol, body: { files: [{ path: 'b.json', content: '{"a":"A"}' }], paths: ['b.json'] } });
     expect(rep.json).toMatchObject({ added: 1, removed: 3 });
 
@@ -298,12 +298,12 @@ describe.skipIf(!url)('api', async () => {
     expect((await call('POST', '/formats/my-dlg', { token: boss, body: { title: 'Мой .dlg v2' } })).status).toBe(200);
     expect((await call('POST', '/formats/my-dlg', { token: carolToken(), body: { title: 'x' } })).status).toBe(403);
 
-    // игра на пользовательском формате
+    // Game with a custom parser.
     expect((await call('POST', '/games', { token: erin, body: { slug: 'dlg-game', title: 'DLG', format: 'my-dlg', languages: ['ru'] } })).status).toBe(201);
     const up = await call('POST', '/games/dlg-game/source', { token: erin, body: { files: [{ path: 'a.dlg', content: 'hi|Hello {0}\nbye|Bye' }] } });
     expect(up.json).toMatchObject({ added: 2 });
 
-    // Gunpoint: перевод собирается поверх оригинала, непереведённое остаётся оригиналом
+    // Apply Gunpoint translations to the original script.
     expect((await call('POST', '/games', { token: erin, body: { slug: 'gp', title: 'Gunpoint', format: 'gunpoint', languages: ['ru'] } })).status).toBe(201);
     expect((await call('POST', '/games/gp/source', { token: erin, body: { files: [{ path: 'Scripts/Intro.gpc', content: gpc }] } })).json).toMatchObject({ added: 4 });
     const strs = (await call('GET', '/games/gp/strings?lang=ru', { token: erin })).json.strings;
@@ -315,15 +315,15 @@ describe.skipIf(!url)('api', async () => {
     const exp = (await call('GET', '/games/gp/export?lang=ru')).json;
     expect(exp.translated).toBe(1);
     expect(exp.files).toEqual([{ path: 'Scripts/Intro.gpc', content: gpc.replace('Who are you?', 'Ты кто такой?'), encoding: 'utf-8' }]);
-    // байт в байт: CRLF оригинала сохраняются, файл в UTF-8 без BOM
+    // Preserve CRLF line endings byte for byte.
     expect(gpc).toContain('\r\n');
     const bin = (await call('GET', '/games/gp/export?lang=ru&binary=1')).json.files[0];
     expect(Buffer.from(bin.data, 'base64').equals(Buffer.from(gpc.replace('Who are you?', 'Ты кто такой?'), 'utf8'))).toBe(true);
 
-    // пересборка строк из сохранённых оригиналов
+    // Rebuild strings from stored originals.
     const rp = await call('POST', '/games/gp/reparse', { token: erin });
     expect(rp.json).toMatchObject({ added: 0, changed: 0, unchanged: 4, removed: 0 });
-    // полная замена исходников удаляет и сохранённые оригиналы
+    // A full replacement also removes the old templates.
     await call('POST', '/games/gp/source', { token: erin, body: { files: [{ path: 'Scripts/B.gpc', content: 'Me:\r\nYes.\r\n0' }], paths: ['Scripts/B.gpc'] } });
     expect((await call('GET', '/games/gp/export?lang=ru')).json.files).toEqual([{ path: 'Scripts/B.gpc', content: 'Me:\r\nYes.\r\n0', encoding: 'utf-8' }]);
   });
@@ -356,6 +356,6 @@ describe.skipIf(!url)('api', async () => {
     expect(change.edits).toEqual([{ key: 'A50', before: 'Сигнал 50', after: 'Поправка' }]);
     const { patchUpstream } = await import('../src/rimworld-pr.js');
     expect(patchUpstream(raw, change)).toBe(raw.replace('Сигнал 50', 'Поправка'));
-    expect(() => patchUpstream(raw.replace('Сигнал 50', 'Уже изменено'), change)).toThrow('Конфликт');
+    expect(() => patchUpstream(raw.replace('Сигнал 50', 'Уже изменено'), change)).toThrow('Upstream conflict');
   });
 });

@@ -1,5 +1,5 @@
--- Ревизии перевода (игра + язык). «Новая ревизия» снимает все утверждения языка: они уходят в approved_history
--- с номером ревизии, тексты остаются вариантами, а revision увеличивается.
+-- Each new revision archives approvals with their revision number.
+-- Texts remain available as variants and the revision number advances.
 alter table language_status add column revision int not null default 1;
 
 create table approved_history (

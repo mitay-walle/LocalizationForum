@@ -282,7 +282,7 @@ export default {
   'copy.done': '已复制',
   'copy.failed': '复制失败 —— 请手动选择文本',
 
-  // баны и лимиты
+  // Bans and limits
   "ban.game": "你已被禁止参与此游戏。",
   "ban.global": "你已被禁止参与整个论坛。",
   "ban.reason": "原因：{reason}",
@@ -314,7 +314,7 @@ export default {
   "bans.purged": "已删除译文：{variants}，投票：{votes}",
   "bans.removed": "已解除封禁",
 
-  // об игре, обзор, выбор языков
+  // Game overview and languages
   "info.title": "关于游戏",
   "info.description": "简介",
   "info.descriptionPh": "用几句话介绍游戏：类型、剧情、有趣之处",
@@ -357,13 +357,13 @@ export default {
   "ov.noCredits": "还没有已审定的翻译。",
   "set.forceHint": "再次点击“保存”即可仍然移除该语言。",
 
-  // сохранённая копия (сервер недоступен)
+  // Offline snapshot
   "snap.banner": "服务器不可用 —— 正在显示 {date} 的保存副本，只读。",
   "snap.readOnly": "目前只能访问网站的保存副本 —— 无法进行修改。",
   "snap.unavailable": "保存副本中没有此内容。",
   "snap.retry": "重试",
 
-  // публикация выбранных языков
+  // Publish selected languages
   "pub.langs": "要发布的语言",
   "pub.others": "仓库中的其他语言保持不变。",
   "pub.chooseLang": "请至少选择一种语言",
@@ -376,7 +376,7 @@ export default {
   "pub.res.error": "{lang}：{error}",
   "pub.res.committed": "{lang}：已在仓库中更新",
 
-  // кодировки файлов
+  // File encodings
   "enc.title": "文件编码",
   "enc.help": "上传时会自动检测原文的编码。每种目标语言可以保持“与原文相同”，也可以选择其他编码 —— 例如原文编码缺少所需字母时选 UTF-8。",
   "enc.originals": "原文：{list}",
@@ -390,7 +390,7 @@ export default {
   "enc.detected": "已上传文件的编码：{list}",
   "enc.output": "输出编码：{enc}",
 
-  // ревизии перевода
+  // Translation revisions
   "rev.label": "第 {n} 版",
   "rev.help": "译文修订版本号。新修订会撤销所有审定 —— 需要重新审定译文。",
   "rev.new": "新修订",
@@ -403,7 +403,7 @@ export default {
   "rev.undo": "新修订",
   "rev.wasApproved": "曾在第 {n} 版审定",
 
-  // форматы файлов по расширению
+  // Extension mappings
   "new.formatAuto": "上传原文时按扩展名为每个文件选择格式（.xml → RimWorld，.json → JSON，.gpc → Gunpoint，.txt → 文本，其他文件原样复制）——可在游戏设置中修改。",
   "fmap.title": "文件格式",
   "fmap.help": "格式按文件扩展名选择。上传时会自动为新扩展名分配格式；“不翻译”表示该文件（图片、音频、配置）原样进入译文。更改格式后，请点击“按格式重新解析文本”——键和原文未变的已批准翻译会保留。",
@@ -430,7 +430,7 @@ export default {
   "fmap.assigned": "新扩展名：{list}",
   "fmap.rawNotice": "未找到适用于 {list} 的格式——这些文件不翻译，原样复制。可在上方“文件格式”中选择格式。",
 
-  // оригинальные файлы: список, удаление в корзину, возврат
+  // Original files and trash
   "orig.title": "原始文件",
   "orig.help": "已上传的游戏原文。删除的文件会在回收站保留 {days} 天：其字符串被隐藏，变体和已批准的翻译会保留，并随文件一起恢复。",
   "orig.filter": "按路径或格式筛选",

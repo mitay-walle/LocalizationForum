@@ -1,5 +1,5 @@
 import { makeZip } from '../site/zip.js';
-// MCP + OAuth + токены на настоящем Postgres (TEST_DATABASE_URL, база очищается).
+// Exercise MCP, OAuth and tokens against an isolated PostgreSQL database.
 import { PNG } from 'pngjs';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -79,7 +79,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     const init = await rpc(apiToken, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
     expect(init.status).toBe(200);
     expect(init.body.result.serverInfo.name).toBe('localization-forum');
-    expect(init.body.result.instructions).toContain('ИИ');
+    expect(init.body.result.instructions).toContain('AI');
     const tools = await rpc(apiToken, 'tools/list');
     expect(tools.body.result.tools.map((t: any) => t.name)).toEqual(
       expect.arrayContaining(['list_games', 'find_strings', 'propose_translations', 'vote', 'approve_translation', 'check_translation']),
@@ -104,7 +104,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect((await callTool(apiToken, 'vote', { variant_id: vid })).data).toEqual({ votes: 1, mine: true, cleared: [] });
     const denied = await callTool(apiToken, 'approve_translation', { string_id: hello.id, lang: 'ru', variant_id: vid });
     expect(denied.isError).toBe(true);
-    expect(denied.data).toContain('модератор');
+    expect(denied.data).toContain('moderators');
   });
 
   it('oauth: register → authorize → consent → token (PKCE) → mcp works; bad verifier rejected', async () => {
@@ -117,7 +117,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     const q = new URLSearchParams({ response_type: 'code', client_id: cid, redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: challenge, code_challenge_method: 'S256', state: 'xyz' });
     const auth = await req(`/api/oauth/authorize?${q}&dev_login=boss`);
     expect(auth.status).toBe(302);
-    // → dev-вход → редирект на страницу согласия с #token=
+    // Local sign-in redirects to the consent page with a session token.
     const toLogin = auth.headers.get('location')!;
     const afterLogin = (await req(toLogin.replace('http://api.test', ''))).headers.get('location')!;
     expect(afterLogin).toContain('/api/oauth/consent?req=');
@@ -134,7 +134,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     const form = (v: string) => new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: v, client_id: cid, redirect_uri: 'https://claude.ai/api/mcp/auth_callback' });
     const bad = await json(await req('/api/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form('wrong') }));
     expect(bad.body.error).toBe('invalid_grant');
-    // код одноразовый: после неудачной попытки он сгорел — проходим поток заново
+    // A failed exchange consumes the single-use code.
     const approve2 = await json(await req('/api/oauth/approve', { method: 'POST', headers: { Authorization: `Bearer ${session}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ req: reqParam, allow: true }) }));
     const code2 = new URL(approve2.body.redirect).searchParams.get('code')!;
     const tok = await json(await req('/api/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: code2, code_verifier: verifier, client_id: cid }) }));
@@ -142,7 +142,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     const who = await callTool(tok.body.access_token, 'whoami', {});
     expect(who.data.login).toBe('boss');
 
-    // модератор через MCP утверждает ИИ-вариант
+    // Approve an AI suggestion as a moderator over MCP.
     const found = await callTool(tok.body.access_token, 'find_strings', { game: 'g', lang: 'ru', filter: 'voting' });
     const s = found.data.strings[0];
     expect((await callTool(tok.body.access_token, 'approve_translation', { string_id: s.id, lang: 'ru', variant_id: s.variants[0].id })).isError).toBe(false);
@@ -175,14 +175,14 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect(up.data).toMatchObject({ added: 4, raw: 1, formats: { '.json': 'json', '.txt': 'plain-lines', '.png': '-' } });
     const big = await callTool(carl, 'upload_source_files', { game: 'mcp-game', files: [{ path: 'x.txt', content: 'x'.repeat(3_100_000) }] });
     expect(big.isError).toBe(true);
-    expect(big.data).toContain('разделите');
+    expect(big.data).toContain('Split the files');
 
     const list = await callTool(carl, 'list_source_files', { game: 'mcp-game' });
-    // Порядок путей из PostgreSQL зависит от локали кластера.
+    // PostgreSQL path ordering depends on database collation.
     expect(list.data.files.map((f: any) => [f.path, f.format, f.strings]).sort()).toEqual([['Lang/en.json', 'json', 2], ['Scripts/notes.txt', 'plain-lines', 2], ['logo.png', '-', 0]]);
     expect(list.data.files.find((f: any) => f.path === 'logo.png').size).toBe(8);
 
-    // утвердить строку, удалить файл, вернуть — утверждение на месте
+    // Restoring an original also restores its approval.
     const s = (await callTool(carl, 'find_strings', { game: 'mcp-game', lang: 'ru', filter: 'all', file: 'Scripts/notes.txt' })).data.strings[0];
     expect((await callTool(carl, 'approve_translation', { string_id: s.id, lang: 'ru', text: 'Один' })).isError).toBe(false);
     const del = await callTool(carl, 'delete_source_files', { game: 'mcp-game', paths: ['Scripts/notes.txt'] });
@@ -197,7 +197,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect((await callTool(carl, 'reparse_game', { game: 'mcp-game' })).data).toMatchObject({ removed: 2 });
     expect((await callTool(carl, 'set_format_map', { game: 'mcp-game', format_map: { txt: 'x' } })).isError).toBe(true);
 
-    // чужой игрой управлять нельзя
+    // Only managers can modify this game.
     for (const [name, args] of [
       ['update_game_info', { game: 'mcp-game', title: 'hack' }],
       ['upload_source_files', { game: 'mcp-game', files: [{ path: 'a.txt', content: 'A' }] }],
@@ -210,9 +210,9 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     ] as const) {
       const r = await callTool(dora, name, args);
       expect(r.isError, name).toBe(true);
-      expect(String(r.data), name).toContain('Управлять игрой');
+      expect(String(r.data), name).toContain('can manage this game');
     }
-    expect((await callTool(carl, 'remove_language', { game: 'mcp-game', lang: 'ru' })).isError).toBe(true); // есть утверждённый перевод
+    expect((await callTool(carl, 'remove_language', { game: 'mcp-game', lang: 'ru' })).isError).toBe(true); // An approval already exists.
     expect((await callTool(carl, 'remove_language', { game: 'mcp-game', lang: 'uk' })).data).toEqual({ languages: ['ru'] });
   });
 
@@ -225,17 +225,17 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     const tools = (await rpc(owner, 'tools/list')).body.result.tools;
     expect(tools.find((t: any) => t.name === 'upload_translation_files')).toBeTruthy();
 
-    // гость: как варианты ИИ; c совпадает с оригиналом — пропущена; файл байтами
+    // A contributor submits AI variants. The third string matches the source.
     const ru = Buffer.from(JSON.stringify({ a: 'Привет', b: 'Пока', c: 'Name' }), 'utf8').toString('base64');
     const p = await callTool(guest, 'upload_translation_files', { game: 'tr-game', lang: 'ru', files: [{ path: 'en.json', base64: ru }] });
     expect(p.data).toMatchObject({ proposed: 2, unchanged: 1, rejected: 0, limited: 0 });
     const strs = (await callTool(guest, 'find_strings', { game: 'tr-game', lang: 'ru', filter: 'voting' })).data.strings;
     expect(strs.length).toBe(2);
     expect(strs.every((s: any) => s.variants[0].ai === true)).toBe(true);
-    // повтор — дубликаты не плодятся
+    // Retrying creates no duplicates.
     expect((await callTool(guest, 'upload_translation_files', { game: 'tr-game', lang: 'ru', files: [{ path: 'en.json', base64: ru }] })).data).toMatchObject({ proposed: 0, duplicates: 2 });
 
-    // утвердить сразу может только управляющий
+    // Only a manager may approve on import.
     const denied = await callTool(guest, 'upload_translation_files', { game: 'tr-game', lang: 'ru', mode: 'approve', files: [{ path: 'en.json', content: '{"a":"Х"}' }] });
     expect(denied.isError).toBe(true);
     const ap = await callTool(owner, 'upload_translation_files', { game: 'tr-game', lang: 'ru', mode: 'approve', files: [{ path: 'en.json', content: JSON.stringify({ a: 'Привет', b: 'Bye' }) }] });

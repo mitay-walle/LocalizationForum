@@ -1,17 +1,17 @@
 #!/usr/bin/env node
-// Связь репо игры с форумом. Без зависимостей, Node 20+.
+// Game repository sync client for Node.js. No dependencies.
 //
-//   node scripts/forum.mjs import                          — отправить source/ на форум
-//   node scripts/forum.mjs import-translation ru [--overwrite] — загрузить готовый перевод из ru/
-//   node scripts/forum.mjs export                          — забрать утверждённые переводы во все папки языков
-//   node scripts/forum.mjs credits ru                      — титры для заметок к релизу (Markdown)
+//   node scripts/forum.mjs import                          Upload source files
+//   node scripts/forum.mjs import-translation ru [--overwrite]  Import approved translations
+//   node scripts/forum.mjs export                          Download translations
+//   node scripts/forum.mjs credits ru                      List translators
 //
-// Переменные окружения: FORUM_API_URL (например https://xxx.vercel.app), FORUM_SYNC_TOKEN,
-// FORUM_SOURCE_ENCODING — кодировка оригиналов, если это не UTF-8 и без BOM (по умолчанию windows-1252).
+// Set FORUM_API_URL and the shared sync token.
+// FORUM_SOURCE_ENCODING overrides automatic detection.
 //
-// Формат каждого файла форум выбирает по расширению: game.json → format_map ({".xml": "rimworld", ".png": "-"});
-// расширений, которых нет в карте, форум подбирает сам. «-» — файл не переводится и копируется в перевод как есть
-// (картинки и прочие двоичные файлы уходят на форум байтами). Поле format — формат по умолчанию для старых game.json.
+// The forum selects parsers by extension using format_map.
+// It infers mappings for new extensions from samples.
+// Images and other binary files pass through unchanged.
 
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
@@ -21,9 +21,9 @@ const api = (process.env.FORUM_API_URL || '').replace(/\/$/, '') + '/api';
 const token = process.env.FORUM_SYNC_TOKEN || '';
 const game = JSON.parse(await readFile(join(root, 'game.json'), 'utf8'));
 game.repo = process.env.GITHUB_REPOSITORY || game.repo;
-const BATCH_BYTES = 3_000_000; // лимит тела запроса Vercel ~4.5 МБ
+const BATCH_BYTES = 3_000_000; // Leave room under the Vercel request limit of about 4.5 MB.
 
-if (!process.env.FORUM_API_URL) fail('Не задан FORUM_API_URL (Settings → Secrets and variables → Actions → Variables)');
+if (!process.env.FORUM_API_URL) fail('Set FORUM_API_URL (Settings → Secrets and variables → Actions → Variables)');
 
 function fail(msg) {
   console.error('✖', msg);
@@ -56,7 +56,7 @@ async function walk(dir) {
   return out;
 }
 
-// Кодировка файла: BOM UTF-8/UTF-16, корректный UTF-8 — иначе FORUM_SOURCE_ENCODING или windows-1252 (как на сайте)
+// Check UTF-8 and UTF-16 BOMs, then validate UTF-8 before using a fallback.
 function detectEncoding(b) {
   if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return 'utf-8-bom';
   if (b[0] === 0xff && b[1] === 0xfe) return 'utf-16le-bom';
@@ -69,9 +69,9 @@ function detectEncoding(b) {
   }
 }
 const DECODER = { 'utf-8-bom': 'utf-8', 'utf-16le-bom': 'utf-16le', 'utf-16be-bom': 'utf-16be' };
-const RAW_MAX_BYTES = 3_000_000; // файл «как есть» уходит одним запросом в base64
+const RAW_MAX_BYTES = 3_000_000; // Each pass-through file must fit in one base64 request.
 
-// Двоичный файл (картинка, звук…): нулевой байт в первых 8 КБ, кроме UTF-16 с BOM — как на сайте
+// Look for null bytes to identify binary files.
 function looksBinary(b) {
   if ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)) return false;
   for (let i = 0; i < Math.min(b.length, 8192); i++) if (b[i] === 0) return true;
@@ -84,12 +84,12 @@ async function readTree(dir) {
     const bytes = await readFile(p);
     const path = relative(dir, p).replace(/\\/g, '/');
     if (looksBinary(bytes)) {
-      if (bytes.length > RAW_MAX_BYTES) { console.warn(`⚠ ${path}: больше ${RAW_MAX_BYTES / 1e6} МБ — пропущен`); continue; }
+      if (bytes.length > RAW_MAX_BYTES) { console.warn(`⚠ ${path}: exceeds ${RAW_MAX_BYTES / 1e6} MB, skipped`); continue; }
       files.push({ path, content: '', data: bytes.toString('base64') });
       continue;
     }
     const encoding = detectEncoding(bytes);
-    const content = new TextDecoder(DECODER[encoding] || encoding).decode(bytes); // переводы строк — как в файле
+    const content = new TextDecoder(DECODER[encoding] || encoding).decode(bytes); // Preserve line endings.
     files.push({ path, content, encoding });
   }
   return files;
@@ -129,40 +129,40 @@ if (cmd === 'import') {
     Object.assign(formats, r.formats || {});
   }
   for (const [ext, f] of Object.entries(formats))
-    console.log(`Новое расширение ${ext} → ${f === '-' ? 'не переводится, копируется как есть' : f} (поменять — format_map в game.json или настройки игры на форуме)`);
+    console.log(`New extension ${ext} → ${f === '-' ? 'pass-through' : f} (edit format_map in game.json or in game settings)`);
   const fin = await call('POST', '/admin/import/finish', { slug: game.slug, paths: files.map((f) => f.path) });
   total.removed += fin.removed;
-  console.log(`Исходники: новых ${total.added}, изменено ${total.changed}, удалено ${total.removed}, без изменений ${total.unchanged}, файлов как есть ${total.raw}`);
+  console.log(`Sources: ${total.added} added, ${total.changed} changed, ${total.removed} removed, ${total.unchanged} unchanged, ${total.raw} pass-through files`);
 } else if (cmd === 'import-translation') {
-  if (!game.languages.includes(arg)) fail(`Язык ${arg} не указан в game.json`);
-  const files = (await readTree(join(root, arg))).filter((f) => !f.data); // картинки и т. п. — не перевод
+  if (!game.languages.includes(arg)) fail(`Language ${arg} is missing from game.json`);
+  const files = (await readTree(join(root, arg))).filter((f) => !f.data); // Skip binary assets during translation import.
   let imported = 0, skipped = 0, unknown = 0;
   for (const batch of batches(files)) {
     const r = await call('POST', '/admin/import', { game, rules: await loadRules(), files: batch, lang: arg, overwrite: flag === '--overwrite' });
     imported += r.imported; skipped += r.skipped; unknown += r.unknown;
   }
-  console.log(`Перевод ${arg}: загружено ${imported}, уже были утверждены ${skipped}, нет в исходниках ${unknown}`);
+  console.log(`Translation ${arg}: ${imported} imported, ${skipped} already approved, ${unknown} missing from source`);
 } else if (cmd === 'export') {
   for (const lang of game.languages) {
-    // binary=1: форум отдаёт готовые байты в нужной кодировке (с BOM, если он есть)
+    // binary=1 returns ready-to-write bytes with the correct encoding and BOM.
     const r = await call('GET', `/games/${game.slug}/export?lang=${lang}&binary=1`);
     for (const f of r.files) {
       const p = join(root, lang, f.path);
       await mkdir(dirname(p), { recursive: true });
       await writeFile(p, Buffer.from(f.data, 'base64'));
     }
-    console.log(`${lang}: ${r.translated}/${r.total} строк, файлов ${r.files.length}`);
+    console.log(`${lang}: ${r.translated}/${r.total} strings in ${r.files.length} files`);
   }
 } else if (cmd === 'credits') {
   const r = await call('GET', `/games/${game.slug}/credits?lang=${arg}`);
-  const lines = [`## Перевод: ${arg}`, ''];
+  const lines = [`## Translation for ${arg}`, ''];
   if (r.translators.length) {
-    lines.push('**Переводчики:**', '');
+    lines.push('**Translators**', '');
     for (const t of r.translators) lines.push(`- @${t.login} — ${t.strings}`);
     lines.push('');
   }
-  if (r.moderators.length) lines.push(`**Модераторы:** ${r.moderators.map((m) => '@' + m.login).join(', ')}`, '');
+  if (r.moderators.length) lines.push(`**Moderators** ${r.moderators.map((m) => '@' + m.login).join(', ')}`, '');
   console.log(lines.join('\n'));
 } else {
-  fail('Команды: import | import-translation <lang> [--overwrite] | export | credits <lang>');
+  fail('Commands: import | import-translation <lang> [--overwrite] | export | credits <lang>');
 }

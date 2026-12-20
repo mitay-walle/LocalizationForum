@@ -1,4 +1,4 @@
-// Заголовки кэша CDN: анонимное чтение — public s-maxage, с входом или cookie — private, no-store. Нужен TEST_DATABASE_URL.
+// Check CDN caching for anonymous reads.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -35,7 +35,7 @@ describe.skipIf(!url)('CDN cache headers', async () => {
       expect(r.headers.get('vary'), p).toMatch(/origin/i);
     }
     expect((await get('/games/c/export?lang=ru')).headers.get('cache-control')).toBe('public, s-maxage=300, stale-while-revalidate=3600');
-    // CORS: ответ для разрешённого сайта несёт его origin и Vary: Origin (кэш раздельный по сайтам)
+    // Check CORS for an allowed origin.
     const cors = await get('/games', { Origin: 'http://site.test' });
     expect(cors.headers.get('access-control-allow-origin')).toBe('http://site.test');
     expect(cors.headers.get('cache-control')).toBe(PUB);
@@ -49,7 +49,7 @@ describe.skipIf(!url)('CDN cache headers', async () => {
     }
     expect((await get('/games/nope')).headers.get('cache-control')).toBe('private, no-store');
     expect((await get('/games/c/strings?lang=xx')).headers.get('cache-control')).toBe('private, no-store');
-    // не публичные чтения и прочие пути — без публичного кэша
+    // Keep private requests and unrelated paths out of shared caches.
     expect((await get('/games/c/manage', { Authorization: `Bearer ${token}` })).headers.get('cache-control')).toBeNull();
     expect((await get('/me')).headers.get('cache-control')).toBeNull();
     expect((await get('/health')).headers.get('cache-control')).toBeNull();

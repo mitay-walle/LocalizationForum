@@ -1,4 +1,4 @@
-// Кодировки: определение (site/encoding.js), кодирование (src/encoding.ts), выгрузка байт в байт и проверка символов.
+// Test browser detection and server encoding.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import iconv from 'iconv-lite';
@@ -20,7 +20,7 @@ describe('encoding helpers', () => {
     expect(client.detectEncoding(cat([0xfe, 0xff], iconv.encode('Hi', 'utf16be')))).toBe('utf-16be-bom');
     expect(client.detectEncoding(Buffer.from('Привет\r\nмир', 'utf8'))).toBe('utf-8');
     expect(client.detectEncoding(Buffer.from('plain ascii'))).toBe('utf-8');
-    expect(client.detectEncoding(iconv.encode('Привет', 'win1251'))).toBe('windows-1252'); // не UTF-8 → догадка, пользователь поправит
+    expect(client.detectEncoding(iconv.encode('Привет', 'win1251'))).toBe('windows-1252'); // The user can override the non-UTF-8 fallback.
     expect(client.detectEncoding(iconv.encode('Café', 'win1252'))).toBe('windows-1252');
     expect(client.detectEncoding(bytes())).toBe('utf-8');
   });
@@ -89,7 +89,7 @@ describe.skipIf(!url)('encodings through the API', async () => {
     const text = await res.text();
     return { status: res.status, json: text ? JSON.parse(text) : null };
   };
-  // Оригиналы в разных кодировках (gunpoint — файл собирается поверх оригинала, CRLF сохраняются)
+  // Import Gunpoint files in multiple encodings.
   const originals: Record<string, { enc: string; text: string }> = {
     'Scripts/cp1251.gpc': { enc: 'windows-1251', text: 'Bob:\r\nПривет, ёжик.\r\n0' },
     'Scripts/cp1252.gpc': { enc: 'windows-1252', text: 'Bob:\r\nCafé au lait.\r\n0' },
@@ -124,7 +124,7 @@ describe.skipIf(!url)('encodings through the API', async () => {
     }
     expect([...out['Scripts/u16.gpc'].b.subarray(0, 2)]).toEqual([0xff, 0xfe]);
     expect([...out['Scripts/u8bom.gpc'].b.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
-    // текстовый экспорт сообщает кодировку каждого файла
+    // Text exports report the target encoding.
     expect((await call('GET', '/games/enc/export?lang=ru')).json.files.find((f: any) => f.path === 'Scripts/cp1251.gpc')).toMatchObject({ encoding: 'windows-1251', content: originals['Scripts/cp1251.gpc'].text });
   });
 
@@ -135,9 +135,9 @@ describe.skipIf(!url)('encodings through the API', async () => {
     const bad = await call('POST', `/strings/${s1252.id}/variants`, { lang: 'ru', text: 'Кофе с молоком.' });
     expect(bad.status).toBe(422);
     expect(bad.json.issues[0]).toMatchObject({ level: 'error' });
-    expect(bad.json.issues[0].message).toContain('нельзя записать в кодировке windows-1252');
+    expect(bad.json.issues[0].message).toContain('windows-1252 cannot encode');
     expect((await call('POST', `/strings/${s1252.id}/approve`, { lang: 'ru', text: 'Кофе.' })).status).toBe(422);
-    expect((await call('POST', `/strings/${s1251.id}/approve`, { lang: 'ru', text: 'Здравствуй, ёжик.' })).status).toBe(200); // cp1251 — можно
+    expect((await call('POST', `/strings/${s1251.id}/approve`, { lang: 'ru', text: 'Здравствуй, ёжик.' })).status).toBe(200); // Windows-1251 supports these characters.
 
     expect((await call('POST', '/games/enc/settings', { encodings: { ru: 'bogus' } })).status).toBe(400);
     expect((await call('POST', '/games/enc/settings', { encodings: { xx: 'utf-8' } })).status).toBe(400);
@@ -149,7 +149,7 @@ describe.skipIf(!url)('encodings through the API', async () => {
     expect(Object.values(out).every((f: any) => f.enc === 'utf-8-bom')).toBe(true);
     expect(out['Scripts/cp1252.gpc'].b.equals(Buffer.from(encodeText('Bob:\r\nКофе.\r\n0', 'utf-8-bom')))).toBe(true);
     expect(out['Scripts/cp1251.gpc'].b.equals(Buffer.from(encodeText('Bob:\r\nЗдравствуй, ёжик.\r\n0', 'utf-8-bom')))).toBe(true);
-    // немецкий остался «как в оригинале»
+    // German keeps the source encoding.
     const de = await exportBytes('de');
     expect(de['Scripts/cp1251.gpc'].enc).toBe('windows-1251');
     expect(de['Scripts/u16.gpc'].enc).toBe('utf-16le-bom');

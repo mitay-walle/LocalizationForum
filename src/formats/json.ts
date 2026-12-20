@@ -6,7 +6,7 @@ function flatten(obj: unknown, prefix: string, out: ParsedString[]) {
   } else if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
     for (const [k, v] of Object.entries(obj)) flatten(v, prefix ? `${prefix}.${k}` : k, out);
   }
-  // числа, массивы и null не переводим
+  // Skip numbers, arrays and null.
 }
 
 function parseJson(path: string, content: string): ParsedString[] {
@@ -16,7 +16,7 @@ function parseJson(path: string, content: string): ParsedString[] {
   return out;
 }
 
-/** Плоский JSON: { "menu.start": "Start" } */
+/** Flat JSON example: { "menu.start": "Start" } */
 export const jsonFlat: Format = {
   id: 'json',
   matches: (p) => p.endsWith('.json'),
@@ -28,7 +28,7 @@ export const jsonFlat: Format = {
   },
 };
 
-/** Вложенный JSON: { "menu": { "start": "Start" } } — ключи хранятся через точку. */
+/** Nested JSON example: { "menu": { "start": "Start" } } */
 export const jsonNested: Format = {
   id: 'json-nested',
   matches: (p) => p.endsWith('.json'),

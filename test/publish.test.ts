@@ -1,4 +1,4 @@
-// Публикация в GitHub на поддельном GitHub API (fetch подменён), настоящая БД (TEST_DATABASE_URL).
+// Publish through a simulated GitHub API.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ describe.skipIf(!url)('publish to github', async () => {
   const req = (path: string, token: string, method = 'GET', body?: unknown) =>
     root.request(`http://api.test${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
 
-  // --- поддельный GitHub ---
+  // Mock GitHub service
   const repos = new Map<string, any>();
   const log: string[] = [];
   let counter = 0;
@@ -40,7 +40,7 @@ describe.skipIf(!url)('publish to github', async () => {
     if (rest.startsWith('/git/ref/heads/')) return res(200, { object: { sha: r.commit } });
     if (rest.startsWith('/git/commits/') && method === 'GET') return res(200, { tree: { sha: r.commits[rest.split('/').pop()!].tree } });
     if (rest === '/git/blobs' && method === 'POST') {
-      // blob из base64: в «дереве» храним как 'base64:<данные>' — так и сравнивать проще, и видно, что ушли байты
+      // Represent binary blobs as base64 in the fake tree.
       r.blobs ??= {};
       const sha = 'b' + Buffer.from(body.content).toString('hex').slice(0, 16) + body.content.length;
       r.blobs[sha] = `${body.encoding}:${body.content}`;
@@ -105,7 +105,7 @@ describe.skipIf(!url)('publish to github', async () => {
     const files = repo.trees[repo.commits[repo.commit].tree];
     expect(Object.keys(files).sort()).toEqual(['README.md', 'game.json', 'ru/Scripts/Intro.gpc', 'source/Scripts/Intro.gpc']);
     expect(JSON.parse(files['game.json'])).toMatchObject({ slug: 'gp', format: 'gunpoint', languages: ['ru'] });
-    // README для игроков: качать Release, а не исходники; раздел на языке перевода + английский
+    // Direct players to release assets in the README.
     const md: string = files['README.md'];
     expect(md).toContain('## Русский');
     expect(md).toContain('## English');
@@ -128,7 +128,7 @@ describe.skipIf(!url)('publish to github', async () => {
     const again = await publishGame(await game(), 'tok', { site: 'http://site.test/' });
     expect(again.commit).toBeNull();
 
-    globalThis.fetch = realFetch; // API форума — без подделки
+    globalThis.fetch = realFetch; // Use the real forum API.
     const strs = await (await req('/api/games/gp/strings?lang=ru', owner)).json();
     const who = strs.strings.find((s: any) => s.key === 'L2');
     expect((await req(`/api/strings/${who.id}/approve`, owner, 'POST', { lang: 'ru', text: 'Ты кто?' })).status).toBe(200);
@@ -141,12 +141,12 @@ describe.skipIf(!url)('publish to github', async () => {
     expect(files['ru/Scripts/Intro.gpc']).toContain('Ты кто?');
     expect(files['README.md']).toContain('https://github.com/mitay-walle/localization_gunpoint_ru/releases/latest');
     expect(repo.releases[0].assets[0]).toMatchObject({ name: 'gp-ru-1.0.zip', head: 'PK' });
-    expect(repo.releases[0].body).toContain('версия 1.0, ревизия 1'); // номер ревизии в заметках к релизу
+    expect(repo.releases[0].body).toContain('version 1.0, revision 1'); // Include the revision number in release notes.
 
-    // тег уже есть — публикация не падает, итог по языку: exists
+    // Existing tags do not break publication.
     const dup = await publishGame(await game(), 'tok', { site: 'http://site.test/', version: '1.0' });
     expect(dup.releases).toEqual([]);
-    expect(dup.langs).toEqual([{ lang: 'ru', status: 'exists', tag: 'ru-1.0', error: expect.stringMatching(/уже существует/) }]);
+    expect(dup.langs).toEqual([{ lang: 'ru', status: 'exists', tag: 'ru-1.0', error: expect.stringMatching(/already exists/) }]);
   });
 
   it('publishes only selected languages: other language folders stay untouched; per-language release results', async () => {
@@ -157,7 +157,7 @@ describe.skipIf(!url)('publish to github', async () => {
     expect((await req(`/api/strings/${who.id}/approve`, owner, 'POST', { lang: 'uk', text: 'Хто ти?' })).status).toBe(200);
     globalThis.fetch = fake as any;
 
-    // в репо папку ru правили вручную — публикация uk не должна её тронуть
+    // Preserve manual changes to unselected languages.
     const repo = repos.get('mitay-walle/localization_gunpoint_ru');
     const head = repo.commits[repo.commit].tree;
     repo.trees[head] = { ...repo.trees[head], 'ru/Scripts/Intro.gpc': 'HAND-EDITED', 'ru/extra.txt': 'keep me' };
@@ -173,18 +173,18 @@ describe.skipIf(!url)('publish to github', async () => {
     expect(repo.commits[repo.commit].message).toContain('uk');
     expect(repo.releases.map((x: any) => x.tag)).toEqual(['ru-1.0', 'uk-2.0']);
 
-    // оба языка, у uk тег 2.0 уже есть: ru выпускается, uk — exists, публикация не падает
+    // Release ru even if the uk tag already exists.
     const both = await publishGame(await game(), 'tok', { site: 'http://site.test/', version: '2.0', langs: ['ru', 'uk'] });
     expect(both.releases).toEqual(['ru-2.0']);
     expect(both.langs).toEqual([
       { lang: 'ru', status: 'released', tag: 'ru-2.0' },
-      { lang: 'uk', status: 'exists', tag: 'uk-2.0', error: expect.stringMatching(/уже существует/) },
+      { lang: 'uk', status: 'exists', tag: 'uk-2.0', error: expect.stringMatching(/already exists/) },
     ]);
     expect(repo.trees[repo.commits[repo.commit].tree]['ru/Scripts/Intro.gpc']).toContain('Ты кто?');
 
-    // без версии — только коммит, по языкам committed; неизвестный/пустой список — ошибка
+    // Omitting the version creates only a commit.
     expect((await publishGame(await game(), 'tok', { site: 'http://site.test/', langs: ['uk'] })).langs).toEqual([{ lang: 'uk', status: 'committed' }]);
-    await expect(publishGame(await game(), 'tok', { site: 'http://site.test/', langs: [] })).rejects.toThrow(/хотя бы один/);
+    await expect(publishGame(await game(), 'tok', { site: 'http://site.test/', langs: [] })).rejects.toThrow(/at least one/);
     await expect(publishGame(await game(), 'tok', { site: 'http://site.test/', langs: ['de'] })).rejects.toThrow(/de/);
   });
 
@@ -201,13 +201,13 @@ describe.skipIf(!url)('publish to github', async () => {
     const ru = String(files['ru/Scripts/Intro.gpc']);
     expect(ru.startsWith('base64:')).toBe(true);
     const ruBytes = Buffer.from(ru.slice(7), 'base64');
-    expect(ruBytes.includes(Buffer.from([0xd2, 0xfb]))).toBe(true); // «Ты» в windows-1251
+    expect(ruBytes.includes(Buffer.from([0xd2, 0xfb]))).toBe(true); // Cyrillic text encoded as Windows-1251.
     const uk = Buffer.from(String(files['uk/Scripts/Intro.gpc']).slice(7), 'base64');
     expect([...uk.subarray(0, 2)]).toEqual([0xff, 0xfe]);
     expect(uk.equals(Buffer.from(encodeText(uk.subarray(2).toString('utf16le'), 'utf-16le-bom')))).toBe(true);
-    expect(typeof files['source/Scripts/Intro.gpc']).toBe('string'); // оригинал в UTF-8 — обычным текстом
+    expect(typeof files['source/Scripts/Intro.gpc']).toBe('string'); // Store the original as UTF-8 text.
     expect(String(files['source/Scripts/Intro.gpc']).startsWith('base64:')).toBe(false);
-    // повторная публикация без изменений — без коммита (блобы детерминированы)
+    // Republishing unchanged content creates no commit.
     expect((await publishGame(await game(), 'tok', { site: 'http://site.test/', langs: ['ru', 'uk'] })).commit).toBeNull();
   });
 

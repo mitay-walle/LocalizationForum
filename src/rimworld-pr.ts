@@ -10,7 +10,7 @@ type Edit = { key: string; before: string; after: string };
 type Change = { path: string; edits: Edit[] };
 
 export async function prPreview(game: Game) {
-  if (game.slug !== 'rimworld' || !game.languages.includes('ru')) throw new Error('Требуется RimWorld-ru');
+  if (game.slug !== 'rimworld' || !game.languages.includes('ru')) throw new Error('This operation requires RimWorld-ru');
   const rows = await db()<{ file: string; key: string; text: string }[]>`
     select s.file, s.key, a.text from strings s join approved a on a.string_id = s.id
     where s.game_id = ${game.id} and not s.removed and a.lang = 'ru' and a.source_hash = s.source_hash
@@ -35,31 +35,31 @@ export async function prPreview(game: Game) {
 export function patchUpstream(raw: string, change: Change) {
   const values = new Map(rimworld.parse(change.path, raw).map(r => [r.key, r.source]));
   for (const edit of change.edits) {
-    if (values.get(edit.key) !== edit.before) throw new Error('Конфликт с GitHub: ' + change.path + ' · ' + edit.key);
+    if (values.get(edit.key) !== edit.before) throw new Error('Upstream conflict in ' + change.path + ' · ' + edit.key);
   }
   const content = rimworld.serialize(change.path, change.edits.map(e => ({ key: e.key, source: e.before, text: e.after })), raw + templateMarker);
   const updated = new Map(rimworld.parse(change.path, content).map(r => [r.key, r.source]));
-  if (change.edits.some(e => updated.get(e.key) !== e.after)) throw new Error('Не удалось проверить XML: ' + change.path);
+  if (change.edits.some(e => updated.get(e.key) !== e.after)) throw new Error('Could not verify XML in ' + change.path);
   return content;
 }
 
 export async function createDraft(token: string, login: string, changes: Change[]) {
-  if (!changes.length || changes.length > 30) throw new Error('Выберите от 1 до 30 файлов');
+  if (!changes.length || changes.length > 30) throw new Error('Select 1–30 files');
   const request = async (method: string, path: string, payload?: unknown) => {
     const res = await gh(token, method, path, payload);
     if (res.status < 200 || res.status >= 300) ghError(path, res);
     return res.data;
   };
   const author = await request('GET', '/user');
-  if (author.login.toLowerCase() !== login.toLowerCase()) throw new Error('Войдите под тем же аккаунтом GitHub');
+  if (author.login.toLowerCase() !== login.toLowerCase()) throw new Error('Sign in with the same GitHub account');
   const repo = '/repos/' + upstream;
   const branch = (await request('GET', repo)).default_branch;
   const base = await request('GET', repo + '/commits/' + encodeURIComponent(branch));
   const tree = [];
   for (const change of changes) {
-    if (!pathPattern.test(change.path) || change.path.includes('..')) throw new Error('Недопустимый путь');
+    if (!pathPattern.test(change.path) || change.path.includes('..')) throw new Error('Invalid path');
     const file = await request('GET', repo + '/contents/' + change.path.split('/').map(encodeURIComponent).join('/') + '?ref=' + base.sha);
-    if (file.type !== 'file' || file.encoding !== 'base64') throw new Error('Не удалось прочитать ' + change.path);
+    if (file.type !== 'file' || file.encoding !== 'base64') throw new Error('Could not read ' + change.path);
     tree.push({ path: change.path, type: 'blob', mode: '100644', content: patchUpstream(Buffer.from(file.content, 'base64').toString('utf8'), change) });
   }
   const fork = '/repos/' + author.login + '/RimWorld-ru';
@@ -71,14 +71,14 @@ export async function createDraft(token: string, login: string, changes: Change[
       check = await gh(token, 'GET', fork);
     }
   }
-  if (check.status !== 200 || check.data.parent?.full_name !== upstream) throw new Error('Проверьте готовность форка ' + fork);
-  const title = 'Правки русского перевода RimWorld';
+  if (check.status !== 200 || check.data.parent?.full_name !== upstream) throw new Error('Check the status of the fork at ' + fork);
+  const title = 'Update the Russian translation of RimWorld';
   const git = fork + '/git/';
   const newTree = await request('POST', git + 'trees', { base_tree: base.commit.tree.sha, tree });
   const commit = await request('POST', git + 'commits', { message: title, tree: newTree.sha, parents: [base.sha] });
   const name = 'codex/translation-' + randomUUID().slice(0, 10);
   await request('POST', git + 'refs', { ref: 'refs/heads/' + name, sha: commit.sha });
   const pr = await request('POST', repo + '/pulls', { title, base: branch, head: author.login + ':' + name, draft: true,
-    body: 'Утверждённые правки из LocalizationForum. Изменено файлов — ' + changes.length + '.' });
+    body: 'Approved translations from LocalizationForum. Files changed: ' + changes.length + '.' });
   return 'https://github.com/' + upstream + '/pull/' + Number(pr.number);
 }

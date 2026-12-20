@@ -7,13 +7,13 @@ import { decodeBytes, detectEncoding, fixXmlDeclaration, isEncoding, looksBinary
 export interface InFile {
   path: string;
   content: string;
-  /** Кодировка исходного файла (определяет браузер); по умолчанию utf-8 */
+  /** Source encoding detected by the browser. Defaults to UTF-8. */
   encoding?: string;
-  /** Байты файла (base64 или Uint8Array) — для файлов «как есть» (картинки и т. п.); тогда content пустой */
+  /** Raw file bytes supplied as base64 or Uint8Array. */
   data?: string | Uint8Array | null;
 }
 
-/** Файл перевода к выгрузке: текст и кодировка, в которой его нужно записать, либо готовые байты (data). */
+/** An exported file with its target encoding. */
 export interface OutFile {
   path: string;
   content: string;
@@ -21,7 +21,7 @@ export interface OutFile {
   data?: Uint8Array;
 }
 
-/** Байты файла к выгрузке. */
+/** Get the final bytes for export. */
 export const outBytes = (f: OutFile, encode: (text: string, enc: string) => Uint8Array) => f.data ?? encode(f.content, f.encoding);
 
 export interface Game {
@@ -34,12 +34,12 @@ export interface Game {
   languages: string[];
   rules: Record<string, unknown>;
   rich_text?: { rules?: MarkupRule[] } | null;
-  /** {".xml": "rimworld", ".png": "-"} — формат по расширению; "-" — копировать как есть */
+  /** Map extensions to formats, e.g. {".xml": "rimworld", ".png": "-"}. */
   format_map?: Record<string, string>;
   description?: string | null;
   links?: GameLink[];
   cover_url?: string | null;
-  /** {язык: кодировка выгрузки}; нет языка — как в оригинале */
+  /** Map languages to encodings. Unspecified languages retain the source encoding. */
   encodings?: Record<string, string>;
   source_encoding?: string | null;
 }
@@ -56,7 +56,7 @@ const norm = (p: string) => p.replace(/\\/g, '/').replace(/^\.?\//, '');
 
 const toBytes = (d: string | Uint8Array) => (typeof d === 'string' ? new Uint8Array(Buffer.from(d, 'base64')) : d);
 
-/** Кэш форматов на время одной операции (пользовательские форматы читаются из БД). */
+/** Cache format lookups for the duration of one operation. */
 function formatCache() {
   const cache = new Map<string, Promise<Format | null>>();
   return (slug: string) => {
@@ -65,22 +65,22 @@ function formatCache() {
   };
 }
 
-/** Предел файла «как есть»: тело запроса на Vercel ≤ ~4.5 МБ, а байты идут в base64 (+33%). */
+/** Limit raw files to leave room for base64 expansion on Vercel. */
 export const RAW_MAX_BYTES = 3_000_000;
 
 interface Prepared {
   path: string;
-  format: string; // slug или PASSTHROUGH
+  format: string; // Format slug or PASSTHROUGH
   content: string;
   encoding: string;
-  data: Uint8Array | null; // байты PASSTHROUGH-файлов, пришедших байтами (картинки и т. п.)
+  data: Uint8Array | null; // Original binary data for pass-through files
 }
 
 /**
- * Определить формат каждого файла по карте игры: расширение → формат («*» — для остальных).
- * Нового расширения в карте нет — подбираем по объявленным расширениям форматов (формат игры по умолчанию первым)
- * и дописываем в карту; никто не нашёл строк — «-»: файл хранится и копируется в выгрузку без перевода.
- * Файлы без расширения (и без «*») — формат игры по умолчанию, если он задан.
+ * Resolve each file using its extension or the wildcard.
+ * For a new extension, test registered parsers against samples
+ * and persist the result. Use - if none extracts strings.
+ * Extensionless paths use the game default when there is no wildcard.
  */
 async function prepareFiles(game: Game, files: InFile[]) {
   const [g] = await db()<{ format: string; format_map: Record<string, string> }[]>`select format, format_map from games where id = ${game.id}`;
@@ -90,14 +90,14 @@ async function prepareFiles(game: Game, files: InFile[]) {
   const items = files.map((f) => {
     const path = norm(f.path);
     const bytes = f.data != null ? toBytes(f.data) : null;
-    // текст файла: пришёл текстом, или байты, которые не похожи на двоичные (тогда кодировка — по байтам)
+    // Decode text uploads and non-binary byte arrays.
     const binary = !!bytes && looksBinary(bytes);
     const encoding = bytes ? (binary ? 'binary' : detectEncoding(bytes)) : isEncoding(f.encoding) ? f.encoding : 'utf-8';
     const text = bytes ? (binary ? null : decodeBytes(bytes, encoding)) : (f.content ?? '');
     return { path, ext: extOf(path), bytes, encoding, text };
   });
 
-  // Новые расширения — подобрать формат по образцам из этой пачки
+  // Infer new mappings from this batch.
   if (map['*'] === undefined) {
     const fresh = new Map<string, { path: string; text: string }[]>();
     for (const it of items) {
@@ -111,10 +111,10 @@ async function prepareFiles(game: Game, files: InFile[]) {
     }
   }
 
-  // Расширение помечено «не переводить», хотя есть формат, объявленный для него, — подсказать (сами не меняем: это мог быть выбор)
+  // Warn when a supported extension is explicitly set to pass through.
   for (const ext of new Set(items.filter((it) => it.text !== null && map[it.ext] === PASSTHROUGH && !(it.ext in added)).map((it) => it.ext))) {
     const fits = await formatsForExtension(ext);
-    if (fits.length) errors.push(`Файлы ${ext} копируются как есть («не переводить»), но для ${ext} есть формат: ${fits.join(', ')} — выберите его в настройках игры («Форматы файлов»)`);
+    if (fits.length) errors.push(`Files with extension ${ext} pass through unchanged. To translate them, select a format in game settings (${fits.join(', ')}).`);
   }
 
   const out: Prepared[] = [];
@@ -122,19 +122,19 @@ async function prepareFiles(game: Game, files: InFile[]) {
     let slug = mappedFormat(map, it.path) ?? (g?.format || PASSTHROUGH);
     if (slug === 'rimworld' && /(^|\/)LanguageInfo\.xml$/i.test(it.path)) slug = PASSTHROUGH;
     if (slug !== PASSTHROUGH && it.text === null) {
-      errors.push(`${it.path}: двоичный файл, а для «${it.ext || it.path}» выбран формат ${slug} — файл сохранён как есть`);
+      errors.push(`${it.path} is binary. Saved it unchanged despite the ${slug} mapping for ${it.ext || it.path}.`);
       slug = PASSTHROUGH;
     }
     if (slug !== PASSTHROUGH) {
       out.push({ path: it.path, format: slug, content: it.text!, encoding: it.encoding, data: null });
     } else if (it.bytes) {
       if (it.bytes.length > RAW_MAX_BYTES) {
-        errors.push(`${it.path}: файл больше ${RAW_MAX_BYTES / 1_000_000} МБ — не сохранён`);
+        errors.push(`${it.path} exceeds ${RAW_MAX_BYTES / 1_000_000} MB and was skipped`);
         continue;
       }
       out.push({ path: it.path, format: PASSTHROUGH, content: '', encoding: it.encoding === 'binary' ? 'binary' : it.encoding, data: it.bytes });
     } else {
-      // текст «как есть»: выгружается в своей кодировке без изменений
+      // Preserve the source encoding of pass-through text.
       out.push({ path: it.path, format: PASSTHROUGH, content: it.text ?? '', encoding: it.encoding, data: null });
     }
   }
@@ -150,7 +150,7 @@ async function parsePrepared(files: Prepared[]) {
     if (f.format === PASSTHROUGH) continue;
     const format = await fmt(f.format);
     if (!format) {
-      errors.push(`${f.path}: неизвестный формат ${f.format}`);
+      errors.push(`${f.path} uses unknown format ${f.format}`);
       continue;
     }
     try {
@@ -165,9 +165,9 @@ async function parsePrepared(files: Prepared[]) {
 }
 
 /**
- * Импорт исходников игры. Формат каждого файла — по расширению (карта форматов игры).
- * Новые строки добавляются, изменённые обновляются (их переводы становятся «устаревшими» через source_hash),
- * пропавшие помечаются removed. Файлы без формата хранятся и выгружаются как есть.
+ * Import game sources using the extension map.
+ * Insert new keys and update changed sources so earlier approvals become stale.
+ * Mark missing keys as removed and store unparsed files unchanged.
  */
 export async function importSource(game: Game, files: InFile[]) {
   const prep = await prepareFiles(game, files);
@@ -177,8 +177,8 @@ export async function importSource(game: Game, files: InFile[]) {
 
   const sql = db();
   return sql.begin(async (tx) => {
-    // Храним оригиналы целиком (текст — как есть, без нормализации переводов строк; кодировка и формат — рядом):
-    // построчные форматы собирают перевод поверх них, «как есть» копируются в выгрузку, «Опубликовать» кладёт их в source/.
+    // Store complete originals without normalizing line endings.
+    // Line formats use them as templates and publishing includes them under source/.
     {
       const originals = prep.files.map((f) => ({ game_id: game.id, path: f.path, content: f.content, encoding: f.encoding, format: f.format, data: f.data ? Buffer.from(f.data) : null }));
       for (let i = 0; i < originals.length; i += 200) {
@@ -199,7 +199,7 @@ export async function importSource(game: Game, files: InFile[]) {
     const rows = parsed
       .filter((p) => {
         const k = `${p.file}\u0000${p.key}`;
-        if (seen.has(k)) return false; // дубликат ключа в файле — берём первый
+        if (seen.has(k)) return false; // Keep the first occurrence of each key in the file.
         seen.add(k);
         return true;
       })
@@ -225,7 +225,7 @@ export async function importSource(game: Game, files: InFile[]) {
           source_hash = excluded.source_hash`;
     }
 
-    // Удалёнными считаем только строки из файлов этой пачки; пропавшие файлы целиком — в finalizeSource.
+    // Only remove missing keys from this batch. finalizeSource handles absent files.
     const batchFiles = new Set(prep.files.map((f) => f.path));
     const gone = existing
       .filter((r) => !r.removed && batchFiles.has(r.file) && !seen.has(`${r.file}\u0000${r.key}`))
@@ -233,18 +233,18 @@ export async function importSource(game: Game, files: InFile[]) {
     if (gone.length) await tx`update strings set removed = true, updated_at = now() where id = any(${gone})`;
     await tx`update games set updated_at = now() where id = ${game.id}`;
 
-    // formats — расширения, впервые попавшие в карту (и какой формат им назначен); raw — файлов «как есть»
+    // Report new mappings and the number of pass-through files.
     return { added, changed, removed: gone.length, unchanged, errors, formats: prep.added, raw };
   });
 }
 
-/** После загрузки всех пачек: строки из файлов, которых больше нет в source/, помечаются removed. */
+/** After the last batch, mark strings from absent files as removed. */
 export async function finalizeSource(game: Game, paths: string[]) {
   const keep = paths.map(norm);
   const res = await db()`
     update strings set removed = true, updated_at = now()
     where game_id = ${game.id} and not removed and not (file = any(${keep}))`;
-  // пропавшие оригиналы — в корзину (их можно вернуть 30 дней, см. restoreSource)
+  // Keep missing originals in the trash for 30 days.
   await db()`
     insert into source_files_trash (game_id, path, content, encoding, format, data)
     select game_id, path, content, encoding, format, data from source_files where game_id = ${game.id} and not (path = any(${keep}))
@@ -254,13 +254,13 @@ export async function finalizeSource(game: Game, paths: string[]) {
   return { removed: res.count };
 }
 
-/** Сколько дней удалённые оригиналы лежат в корзине. */
+/** Retention period for deleted originals in days. */
 export const TRASH_DAYS = 30;
 
 /**
- * Удалить оригиналы: файлы уходят в корзину (source_files_trash), их строки помечаются removed —
- * как при пропаже файла из полной загрузки; варианты и утверждения остаются и вернутся вместе с файлом.
- * prefix — все файлы, чей путь начинается с него (папка).
+ * Move files to source_files_trash and mark their strings as removed.
+ * Keep variants and approvals so restoring the file also restores contributions.
+ * Match all paths under a directory prefix.
  */
 export async function deleteSource(game: Game, sel: { paths?: string[]; prefix?: string }, userId: number | null) {
   const sql = db();
@@ -287,8 +287,8 @@ export async function deleteSource(game: Game, sel: { paths?: string[]; prefix?:
 }
 
 /**
- * Вернуть оригиналы из корзины: файл снова разбирается (формат — по текущей карте), строки с теми же ключами
- * перестают быть removed вместе со своими вариантами и утверждениями. Пути, которые уже загружены заново, пропускаются.
+ * Reparse trashed files with the current format map and reactivate matching keys.
+ * Preserve their variants and approvals. Skip files already uploaded again.
  */
 export async function restoreSource(game: Game, paths: string[]) {
   const want = [...new Set(paths.map(norm))];
@@ -306,10 +306,10 @@ export async function restoreSource(game: Game, paths: string[]) {
 }
 
 /**
- * Импорт готового перевода (например, существующего RimWorld-ru): заполняет утверждённые
- * переводы там, где их ещё нет. overwrite=true — перезаписать и существующие.
+ * Import an existing translation into unapproved rows.
+ * Set overwrite=true to replace existing approvals as well.
  */
-/** Строка перевода, сопоставленная со строкой игры по файлу и ключу. */
+/** A translation matched by file and key. */
 export interface MatchedTranslation {
   string_id: number;
   file: string;
@@ -320,18 +320,18 @@ export interface MatchedTranslation {
 }
 
 /**
- * Разобрать файлы перевода и сопоставить строки с оригиналом (по файлу и ключу).
- * Файл может прийти текстом (content) или байтами (data, base64) — тогда кодировка берётся из encoding или определяется.
- * Строки, совпадающие с оригиналом, по умолчанию пропускаются (это непереведённые места, а не перевод).
+ * Parse translation files and match each key to its source.
+ * Accept content or base64 data with an explicit or detected encoding.
+ * Skip text identical to the source by default.
  */
 export async function matchTranslation(game: Game, lang: string, files: InFile[], opts: { keepUnchanged?: boolean; reference?: boolean } = {}) {
-  // формат каждого файла перевода — тот, которым разобран одноимённый оригинал (иначе — по карте игры)
+  // Use the original file's parser when available, otherwise consult the game map.
   const src = new Map((await db()<{ path: string; format: string | null }[]>`select path, format from source_files where game_id = ${game.id}`).map((r) => [r.path, r.format]));
   const [g] = await db()<{ format: string; format_map: Record<string, string> }[]>`select format, format_map from games where id = ${game.id}`;
   const originals = [...src].filter(([, format]) => format !== PASSTHROUGH);
   const prepared: Prepared[] = files.map((f) => {
     let path = norm(f.path);
-    // В однофайловой игре ru.json и en.json описывают один набор ключей.
+    // A single-file source language may use ru.json in place of en.json.
     if (opts.reference && files.length === 1 && originals.length === 1 && !src.has(path)
         && extOf(path) === extOf(originals[0][0])) path = originals[0][0];
     let content = f.content ?? '';
@@ -364,7 +364,7 @@ export async function matchTranslation(game: Game, lang: string, files: InFile[]
   return { rows, unknown, unknownSample, total: strings.length, unchanged, errors, formats: new Map(prepared.map((f) => [f.path, f.format])) };
 }
 
-/** Импорт готового перевода сразу утверждённым (для управляющих игрой). overwrite — заменить уже утверждённое. */
+/** Managers may import approved translations and optionally overwrite existing ones. */
 export async function importTranslation(game: Game, lang: string, files: InFile[], overwrite = false, opts: { keepUnchanged?: boolean; aiAuthor?: number } = {}) {
   const { rows: matched, unknown, unchanged, errors, formats } = await matchTranslation(game, lang, files, opts);
   const sql = db();
@@ -383,7 +383,7 @@ export async function importTranslation(game: Game, lang: string, files: InFile[
     if (opts.aiAuthor !== undefined) {
       const author = opts.aiAuthor;
       imported += await sql.begin(async (tx) => {
-        // Создаём варианты только для фактически импортированных утверждений.
+        // Create variants only for rows actually imported.
         const written = await tx`
           insert into approved ${tx(batch, 'string_id', 'lang', 'text', 'source_hash')}
           on conflict (string_id, lang) do update set text = excluded.text, source_hash = excluded.source_hash,
@@ -411,25 +411,25 @@ export async function importTranslation(game: Game, lang: string, files: InFile[
   return { imported, ...(rejected.length ? { rejected: rejected.length, rejectedSample: rejected.slice(0, 20) } : {}), skipped: rows.length - imported, unknown, unchanged, errors };
 }
 
-/** Кодировка выгрузки файла: заданная для языка в настройках игры, иначе — как у оригинала. */
+/** Use the language override or preserve the source encoding. */
 export const targetEncoding = (game: Pick<Game, 'encodings'>, lang: string, originalEncoding: string | undefined) =>
   game.encodings?.[lang] || originalEncoding || 'utf-8';
 
-/** Собрать файлы перевода в родном формате игры (с кодировкой, в которой их записать). Формат — у каждого файла свой. */
+/** Serialize each translated file in its own format and output encoding. */
 export async function exportLanguage(game: Game, lang: string, onlyFile?: string | string[]): Promise<{ files: OutFile[]; translated: number; total: number }> {
   const fmt = formatCache();
   const src = await db()<{ path: string; content: string; encoding: string; format: string | null; data: Buffer | null }[]>`
     select path, content, encoding, format, data from source_files where game_id = ${game.id} ${onlyFile ? db()`and path = any(${[onlyFile].flat()})` : db()``}`;
   const byPath = new Map(src.map((r) => [r.path, r]));
-  // кодировки игры могли не прийти в объекте game — тогда читаем из БД
+  // Fetch encoding preferences if the supplied game lacks them.
   const [gameRow] = await db()<{ encodings: Record<string, string>; format: string; format_map: Record<string, string> }[]>`
     select encodings, format, format_map from games where id = ${game.id}`;
-  // формат файла — каким он разобран при загрузке; для строк без сохранённого оригинала — по карте игры
+  // Prefer the original parser, then fall back to the extension map.
   const formatOf = (path: string) => byPath.get(path)?.format ?? fileFormat(gameRow ?? game, path);
   const encodings = game.encodings ?? gameRow?.encodings ?? {};
   const out = (path: string, content: string): OutFile => {
     const encoding = targetEncoding({ encodings }, lang, byPath.get(path)?.encoding);
-    // XML: encoding="…" в декларации должен совпадать с реальной кодировкой файла
+    // Keep the XML declaration consistent with the encoded bytes.
     return { path, content: path.toLowerCase().endsWith('.xml') ? fixXmlDeclaration(content, encoding) : content, encoding };
   };
   const rows = await db()<{ file: string; key: string; source: string; text: string | null }[]>`
@@ -446,20 +446,20 @@ export async function exportLanguage(game: Game, lang: string, onlyFile?: string
     byFile.get(r.file)!.push(r);
   }
 
-  // Выгружаются ВСЕ файлы и ВСЕ строки: где перевода нет, остаётся текст оригинала.
-  // Иначе игра получит неполные файлы (пропавшие строки, обрезанные списки, отсутствующие скрипты).
+  // Export every file and use source text for untranslated strings.
+  // This preserves complete lists, scripts and references.
   const files: OutFile[] = [];
   let translated = 0;
   for (const [file, list] of byFile) {
     const orig = byPath.get(file);
-    if (orig?.format === PASSTHROUGH) continue; // строки остались от прежнего формата — файл теперь копируется как есть (ниже)
+    if (orig?.format === PASSTHROUGH) continue; // Ignore residual rows from a previous parser for pass-through files.
     const slug = formatOf(file);
     const format = slug && slug !== PASSTHROUGH ? await fmt(slug) : null;
     if (!format) continue;
     translated += list.filter((r) => r.text !== null).length;
     const all: OutString[] = list.map((r) => ({ key: r.key, source: r.source, text: r.text ?? r.source }));
     if (format.skeleton) {
-      // Файл собирается поверх оригинала байт в байт
+      // Apply translations to the stored template.
       if (!orig) continue;
       files.push(out(file, format.serialize(file, all, orig.content)));
     } else {
@@ -469,11 +469,11 @@ export async function exportLanguage(game: Game, lang: string, onlyFile?: string
   for (const [path, r] of byPath) {
     if (byFile.has(path) && r.format !== PASSTHROUGH) continue;
     if (r.format === PASSTHROUGH) {
-      // «как есть»: байты оригинала (или его текст в исходной кодировке), без перевода и без смены кодировки
+      // Retain raw bytes or encode the original text without changing its encoding.
       files.push(r.data ? { path, content: '', encoding: 'binary', data: new Uint8Array(r.data) } : { path, content: r.content, encoding: r.encoding });
       continue;
     }
-    // Оригиналы, в которых нет ни одной переводимой строки, тоже кладём — чтобы набор файлов был полным
+    // Include templates that contain no translatable strings.
     const slug = formatOf(path);
     const format = slug && slug !== PASSTHROUGH ? await fmt(slug) : null;
     if (format?.skeleton) files.push(out(path, r.content));

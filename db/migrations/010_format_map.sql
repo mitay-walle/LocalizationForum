@@ -1,15 +1,15 @@
--- Форматы по файлам: формат выбирается по расширению файла.
--- games.format_map — {".xml": "rimworld", ".gpc": "gunpoint", ".png": "-"}: "-" — не переводить, копировать как есть;
---   необязательный ключ "*" — формат для остальных расширений. games.format остаётся форматом «по умолчанию»
---   (для совместимости: импорт из репо игры и подсказка для новых расширений).
--- source_files.format — каким форматом файл разобран (экспорт и проверки берут его, даже если карту потом поменяли).
--- source_files.data — байты файлов «как есть» (картинки и прочие непереводимые файлы), content у них пустой.
+-- Select file formats by extension.
+-- games.format_map maps extensions to parsers. Use - for pass-through.
+--   Use the optional wildcard for unmatched extensions. Retain games.format
+--   for compatibility with older game repositories and format inference.
+-- source_files.format records the parser used at import.
+-- source_files.data preserves unparsed binary assets.
 alter table games add column format_map jsonb not null default '{}';
 alter table source_files
   add column format text,
   add column data bytea;
 
--- Существующие игры: все их файлы были разобраны games.format
+-- Backfill existing files from the original per-game format.
 update source_files sf set format = g.format from games g where g.id = sf.game_id;
 update games g set format_map = coalesce((
   select jsonb_object_agg(e.ext, g.format)

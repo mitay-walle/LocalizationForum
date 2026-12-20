@@ -1,4 +1,4 @@
-// Антиспам: лимиты на варианты и баны. Настоящий Postgres (TEST_DATABASE_URL, база очищается).
+// Test limits and bans against an isolated PostgreSQL database.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -57,46 +57,46 @@ describe.skipIf(!url)('limits and bans', async () => {
     for (const i of [1, 2, 3]) expect((await propose('spammer', 'k0', `spam ${i}`)).status).toBe(201);
     const fourth = await propose('spammer', 'k0', 'spam 4');
     expect(fourth.status).toBe(422);
-    expect(fourth.json.error).toContain('максимум вариантов для этой строки (3)');
-    // модератор языка — без лимитов
+    expect(fourth.json.error).toContain('limit of 3 variants');
+    // Language moderators are exempt.
     for (const i of [1, 2, 3, 4]) expect((await propose('mod', 'k0', `mod ${i}`)).status).toBe(201);
 
-    setLimits({ perString: 8 }); // у k0 уже 7
+    setLimits({ perString: 8 }); // Seven variants already exist for k0.
     expect((await propose('eve', 'k0', 'eve 1')).status).toBe(201);
     const full = await propose('other', 'k0', 'other 1');
     expect(full.status).toBe(422);
-    expect(full.json.error).toContain('У этой строки уже максимум вариантов (8)');
+    expect(full.json.error).toContain('already has 8 variants');
     expect((await propose('mod', 'k0', 'mod 5')).status).toBe(201);
-    expect((await propose('owner', 'k0', 'owner 1')).status).toBe(201); // управляющий игрой — тоже модератор
+    expect((await propose('owner', 'k0', 'owner 1')).status).toBe(201); // Game managers also have moderation rights.
 
-    setLimits({ perHour: 5 }); // у spammer уже 3 за час
+    setLimits({ perHour: 5 }); // The account has made three proposals in the last hour.
     expect((await propose('spammer', 'k1', 'spam k1 a')).status).toBe(201);
     expect((await propose('spammer', 'k1', 'spam k1 b')).status).toBe(201);
     const rate = await propose('spammer', 'k2', 'spam k2');
     expect(rate.status).toBe(429);
-    expect(rate.json.error).toContain('лимит 5');
+    expect(rate.json.error).toContain('limit reached (5 variants)');
     for (const i of [6, 7]) expect((await propose('mod', 'k2', `mod k2 ${i}`)).status).toBe(201);
 
-    setLimits({ perUser: 0, perString: 0, perHour: 0 }); // 0 — без лимита
+    setLimits({ perUser: 0, perString: 0, perHour: 0 }); // Zero disables a limit.
     expect((await propose('spammer', 'k0', 'spam 4')).status).toBe(201);
     await db()`delete from variants where text = 'spam 4'`;
     setLimits({});
   });
 
   it('bans: who can ban, effect on actions, purge keeps approved texts', async () => {
-    // spammer: k0 ×3, k1 ×2; один вариант утверждаем — он должен пережить purge
+    // Submit three variants for k0 and two for k1, then approve one.
     const k1 = (await call('GET', `/games/m/strings?lang=ru&q=k1`, tok.owner)).json.strings.find((s: any) => s.key === 'k1');
     const keep = k1.variants.find((v: any) => v.text === 'spam k1 a');
     expect((await call('POST', `/strings/${ids.k1}/approve`, tok.owner, { lang: 'ru', variantId: keep.id })).status).toBe(200);
-    // голос spammer за чужой вариант
+    // Vote for another user’s variant.
     const k0 = (await call('GET', `/games/m/strings?lang=ru&q=k0`, tok.spammer)).json.strings.find((s: any) => s.key === 'k0');
     const modVariant = k0.variants.find((v: any) => v.text === 'mod 1');
     expect((await call('POST', `/variants/${modVariant.id}/vote`, tok.spammer)).status).toBe(200);
 
-    const ban = { login: 'spammer', reason: 'спам вариантами', days: 7, purge: true };
-    expect((await call('POST', '/games/m/bans', tok.eve, ban)).status).toBe(403); // не управляющий
-    expect((await call('POST', '/games/m/bans', tok.mod, ban)).status).toBe(403); // модератор языка — не управляющий
-    expect((await call('POST', '/games/m/bans', tok.owner, { ...ban, login: 'boss' })).status).toBe(403); // админа — только админ
+    const ban = { login: 'spammer', reason: 'variant spam', days: 7, purge: true };
+    expect((await call('POST', '/games/m/bans', tok.eve, ban)).status).toBe(403); // No management permissions.
+    expect((await call('POST', '/games/m/bans', tok.mod, ban)).status).toBe(403); // Language moderation does not confer game management rights.
+    expect((await call('POST', '/games/m/bans', tok.owner, { ...ban, login: 'boss' })).status).toBe(403); // Only administrators can ban other administrators.
     expect((await call('POST', '/games/m/bans', tok.owner, { ...ban, login: 'owner' })).status).toBe(422);
     expect((await call('POST', '/games/m/bans', tok.owner, { ...ban, reason: '' })).status).toBe(400);
     expect((await call('POST', '/games/m/bans', tok.owner, { ...ban, days: -1 })).status).toBe(400);
@@ -110,20 +110,20 @@ describe.skipIf(!url)('limits and bans', async () => {
     expect(after.variants.map((v: any) => v.text)).toEqual(['spam k1 a']);
 
     const list = (await call('GET', '/games/m/bans', tok.owner)).json.bans;
-    expect(list).toMatchObject([{ login: 'spammer', reason: 'спам вариантами', by: 'owner', game: 'm' }]);
+    expect(list).toMatchObject([{ login: 'spammer', reason: 'variant spam', by: 'owner', game: 'm' }]);
     expect((await call('GET', '/games/m/bans', tok.mod)).status).toBe(403);
 
-    // эффект: читать можно, менять — нет
-    const p = await propose('spammer', 'k3', 'снова спам');
+    // Banned users retain read access.
+    const p = await propose('spammer', 'k3', 'more spam');
     expect(p.status).toBe(403);
-    expect(p.json.error).toContain('спам вариантами');
-    expect(p.json.error).toMatch(/до \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
+    expect(p.json.error).toContain('variant spam');
+    expect(p.json.error).toMatch(/until \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
     expect((await call('POST', `/variants/${modVariant.id}/vote`, tok.spammer)).status).toBe(403);
     expect((await call('DELETE', `/variants/${keep.id}`, tok.spammer)).status).toBe(403);
     expect((await call('GET', '/games/m/strings?lang=ru', tok.spammer)).status).toBe(200);
-    expect((await call('GET', '/games/m', tok.spammer)).json.ban).toMatchObject({ game: 'm', reason: 'спам вариантами' });
-    expect((await call('GET', '/me', tok.spammer)).json.bans).toMatchObject([{ game: 'm', reason: 'спам вариантами' }]);
-    // бан в игре не мешает в других местах
+    expect((await call('GET', '/games/m', tok.spammer)).json.ban).toMatchObject({ game: 'm', reason: 'variant spam' });
+    expect((await call('GET', '/me', tok.spammer)).json.bans).toMatchObject([{ game: 'm', reason: 'variant spam' }]);
+    // Game bans do not affect other games.
     expect((await call('POST', '/games', tok.spammer, { slug: 'sp', title: 'SP', format: 'json', languages: ['ru'] })).status).toBe(201);
     expect((await call('GET', '/games/m', tok.eve)).json.ban).toBeNull();
   });
@@ -131,10 +131,10 @@ describe.skipIf(!url)('limits and bans', async () => {
   it('bans: expiry and unban', async () => {
     await db()`update bans set until = now() - interval '1 minute' where user_id = (select id from users where login = 'spammer')`;
     expect((await call('GET', '/me', tok.spammer)).json.bans).toEqual([]);
-    expect((await propose('spammer', 'k3', 'после бана')).status).toBe(201);
+    expect((await propose('spammer', 'k3', 'after ban')).status).toBe(201);
     expect((await call('GET', '/games/m/bans', tok.owner)).json.bans).toEqual([]);
 
-    expect((await call('POST', '/games/m/bans', tok.owner, { login: 'other', reason: 'тест' })).status).toBe(201); // бессрочно
+    expect((await call('POST', '/games/m/bans', tok.owner, { login: 'other', reason: 'тест' })).status).toBe(201); // Permanent ban
     expect((await call('GET', '/games/m/bans', tok.owner)).json.bans[0].until).toBeNull();
     expect((await propose('other', 'k4', 'x')).status).toBe(403);
     expect((await call('DELETE', '/games/m/bans?login=other', tok.mod)).status).toBe(403);
@@ -144,26 +144,26 @@ describe.skipIf(!url)('limits and bans', async () => {
   });
 
   it('global bans: admin only, block everything incl. creating games and MCP writes; purge everywhere', async () => {
-    const g = { login: 'eve', reason: 'вандализм', purge: true };
+    const g = { login: 'eve', reason: 'vandalism', purge: true };
     expect((await call('POST', '/admin/bans', tok.owner, g)).status).toBe(403);
     expect((await call('GET', '/admin/bans', tok.owner)).status).toBe(403);
-    // токен для MCP выдаём до бана
+    // Issue an MCP token before the ban.
     const apiToken = (await call('POST', '/tokens', tok.eve, { name: 'mcp' })).json.token;
 
     const r = await call('POST', '/admin/bans', tok.boss, g);
     expect(r.status).toBe(201);
-    expect(r.json).toMatchObject({ until: null, purged: { variants: 1 } }); // eve 1 на k0
+    expect(r.json).toMatchObject({ until: null, purged: { variants: 1 } }); // One variant by Eve on k0.
     expect((await call('GET', '/admin/bans', tok.boss)).json.bans).toMatchObject([{ login: 'eve', game: null, by: 'boss' }]);
-    expect((await call('GET', '/me', tok.eve)).json.bans).toMatchObject([{ game: null, reason: 'вандализм' }]);
+    expect((await call('GET', '/me', tok.eve)).json.bans).toMatchObject([{ game: null, reason: 'vandalism' }]);
 
     const created = await call('POST', '/games', tok.eve, { slug: 'eve-game', title: 'E', format: 'json', languages: ['ru'] });
     expect(created.status).toBe(403);
-    expect(created.json.error).toContain('на форуме');
+    expect(created.json.error).toContain('from the forum');
     expect((await propose('eve', 'k5', 'x')).status).toBe(403);
     expect((await call('POST', '/formats', tok.eve, { slug: 'eve-fmt', title: 'x', config: { extensions: ['.x'], mode: 'lines' } })).status).toBe(403);
     expect((await call('GET', '/games/m', tok.eve)).json.ban).toMatchObject({ game: null });
 
-    // MCP-инструменты записи идут через тот же API — тоже запрещены
+    // MCP writes enforce the same bans as the REST API.
     const mcp = await root.request('http://api.test/api/mcp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${apiToken}` },
@@ -171,9 +171,9 @@ describe.skipIf(!url)('limits and bans', async () => {
     });
     const res = JSON.parse((await mcp.json()).result.content[0].text);
     expect(res).toMatchObject({ proposed: 0, failed: 1 });
-    expect(res.results[0].error).toContain('вандализм');
+    expect(res.results[0].error).toContain('vandalism');
 
-    // админ банит в игре тоже, а управляющий не может снять глобальный бан
+    // Managers cannot revoke an administrator’s ban.
     expect((await call('DELETE', '/games/m/bans?login=eve', tok.owner)).status).toBe(404);
     expect((await call('DELETE', '/admin/bans?login=eve', tok.boss)).json).toEqual({ ok: true, removed: 1 });
     expect((await call('POST', '/games', tok.eve, { slug: 'eve-game', title: 'E', format: 'json', languages: ['ru'] })).status).toBe(201);

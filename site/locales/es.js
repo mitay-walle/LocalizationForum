@@ -282,7 +282,7 @@ export default {
   'copy.done': 'Copiado',
   'copy.failed': 'No se pudo copiar: selecciona el texto manualmente',
 
-  // баны и лимиты
+  // Bans and limits
   "ban.game": "Estás bloqueado en este juego.",
   "ban.global": "Estás bloqueado en todo el foro.",
   "ban.reason": "Motivo: {reason}",
@@ -314,7 +314,7 @@ export default {
   "bans.purged": "variantes eliminadas: {variants}, votos: {votes}",
   "bans.removed": "Bloqueo retirado",
 
-  // об игре, обзор, выбор языков
+  // Game overview and languages
   "info.title": "Sobre el juego",
   "info.description": "Descripción",
   "info.descriptionPh": "Un par de frases sobre el juego: género, historia, qué lo hace interesante",
@@ -357,13 +357,13 @@ export default {
   "ov.noCredits": "Aún no hay traducciones aprobadas.",
   "set.forceHint": "Pulsa «Guardar» otra vez para quitar el idioma de todos modos.",
 
-  // сохранённая копия (сервер недоступен)
+  // Offline snapshot
   "snap.banner": "El servidor no está disponible: se muestra una copia guardada del {date}, solo lectura.",
   "snap.readOnly": "Ahora solo está disponible una copia guardada del sitio: los cambios están desactivados.",
   "snap.unavailable": "Esto no está en la copia guardada.",
   "snap.retry": "Reintentar",
 
-  // публикация выбранных языков
+  // Publish selected languages
   "pub.langs": "Idiomas que publicar",
   "pub.others": "Los demás idiomas del repositorio no cambian.",
   "pub.chooseLang": "Marca al menos un idioma",
@@ -376,7 +376,7 @@ export default {
   "pub.res.error": "{lang}: {error}",
   "pub.res.committed": "{lang}: actualizado en el repositorio",
 
-  // кодировки файлов
+  // File encodings
   "enc.title": "Codificación de archivos",
   "enc.help": "La codificación de los originales se detecta al subirlos. Para cada idioma de traducción deja «como el original» o elige otra, por ejemplo UTF-8 si a la original le faltan letras.",
   "enc.originals": "Originales: {list}",
@@ -390,7 +390,7 @@ export default {
   "enc.detected": "Codificaciones de los archivos subidos: {list}",
   "enc.output": "Codificación de salida: {enc}",
 
-  // ревизии перевода
+  // Translation revisions
   "rev.label": "revisión {n}",
   "rev.help": "Número de revisión de la traducción. Una nueva revisión retira todas las aprobaciones: la traducción se aprueba de nuevo.",
   "rev.new": "Nueva revisión",
@@ -403,7 +403,7 @@ export default {
   "rev.undo": "nueva revisión",
   "rev.wasApproved": "aprobado en la revisión {n}",
 
-  // форматы файлов по расширению
+  // Extension mappings
   "new.formatAuto": "El formato de cada archivo se elige por su extensión al subir los originales (.xml → RimWorld, .json → JSON, .gpc → Gunpoint, .txt → texto; el resto se copia tal cual) — puedes cambiarlo en los ajustes del juego.",
   "fmap.title": "Formatos de archivo",
   "fmap.help": "El formato se elige por la extensión del archivo. Las extensiones nuevas se asignan automáticamente al subir; «no traducir» significa que el archivo (imagen, sonido, configuración) pasa a la traducción sin cambios. Tras cambiar un formato, pulsa «Volver a extraer cadenas según el formato» — las traducciones aprobadas se conservan donde la clave y el original no cambiaron.",
@@ -430,7 +430,7 @@ export default {
   "fmap.assigned": "Extensiones nuevas: {list}",
   "fmap.rawNotice": "No se encontró formato para {list}: esos archivos no se traducen y se copian tal cual. Puedes elegir un formato en «Formatos de archivo» arriba.",
 
-  // оригинальные файлы: список, удаление в корзину, возврат
+  // Original files and trash
   "orig.title": "Archivos originales",
   "orig.help": "Originales del juego subidos. Un archivo eliminado va a la papelera durante {days} días: sus cadenas se ocultan, y las variantes y traducciones aprobadas se conservan y vuelven con el archivo.",
   "orig.filter": "Filtrar por ruta o formato",

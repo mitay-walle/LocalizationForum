@@ -1,36 +1,25 @@
-# Шаблон репозитория игры
+# Game repository template
 
-Один репозиторий на игру, языки — в папках. Строки переводятся на форуме, сюда бот коммитит утверждённый перевод в родном формате игры.
+Use one repository per game. Translators work on the forum and the sync workflow commits approved translations in the game's own formats.
 
-```
-game.json            ← slug, название, форматы по расширениям, языки
-source/              ← оригинал игры (как лежит в игре)
-ru/  uk/ …           ← перевод; файлы строк пишет бот, остальное (LanguageInfo.xml, WordInfo/…) — обычными PR
-rules/ru.json        ← правила проверки вариантов для языка
-scripts/forum.mjs    ← связь с форумом (без зависимостей)
-github-workflows/    ← import / sync / release — при создании репо игры переместить в .github/workflows/
-```
+## Set up the repository
 
-## Настройка
+1. Copy the contents of this directory to the repository root. Move `github-workflows/*.yml` to `.github/workflows/`.
+2. Edit [game.json](game.json). Choose a unique `slug` using lowercase Latin letters, digits and hyphens. Set `title`, `sourceLang` and `languages`. Each target language code names its output directory.
+3. Map extensions in `format_map`, for example `{".xml":"rimworld",".json":"json-nested",".png":"-"}`. A dash copies a file unchanged. The importer can infer unmapped extensions. Keep `format` for the legacy default. You can adjust the mapping and reparse in game settings.
+4. Put originals under `source/` with their game-relative paths. RimWorld uses paths such as `Core/Keyed/`, `Core/DefInjected/` and `Royalty/`. Supply English originals or generated files with `TODO` and `EN:` comments.
+5. Add language-specific validation rules under `rules/`. See [the Russian example](rules/ru.json). Maintain files outside the translation workflow, such as `LanguageInfo.xml` and `WordInfo/`, through normal pull requests.
+6. In GitHub **Settings → Secrets and variables → Actions**, set the variable `FORUM_API_URL` to the forum origin without `/api`. Set the secret `FORUM_SYNC_TOKEN` to the forum's `SYNC_TOKEN`.
+7. Push the sources and check **Import source**. To seed an existing translation, put it in its target directory, such as `ru/`, then run the workflow manually for that language. Existing approvals are protected unless you select overwrite.
 
-1. Создать репозиторий из этой папки, перенести `github-workflows/*.yml` в `.github/workflows/` и заполнить `game.json`:
-   - `slug` — латиница, цифры, дефис (`rimworld`, `my-game`);
-   - `format_map` — формат по расширению файла: `{".xml": "rimworld", ".json": "json-nested", ".png": "-"}` (`-` — не переводить, копировать как есть). Необязательно: расширения, которых нет в карте, форум подберёт сам при импорте; карту можно поменять и в настройках игры на форуме. Старое поле `format` — формат по умолчанию;
-   - `languages` — папки языков (`["ru"]`).
-2. Положить оригинальные файлы в `source/`. Для RimWorld — папки вида `Core/Keyed`, `Core/DefInjected`, `Royalty/…` (английские файлы или сгенерированные игрой с `TODO` и комментариями `EN:`).
-3. Settings → Secrets and variables → Actions:
-   - Variables: `FORUM_API_URL` = адрес форума на Vercel;
-   - Secrets: `FORUM_SYNC_TOKEN` = `SYNC_TOKEN` форума.
-4. Push — workflow **Import source** загрузит строки.
+## Workflows
 
-Уже есть готовый перевод? Положите его в папку языка и запустите **Import source** вручную, указав язык: строки станут утверждёнными (существующие не перезаписываются без галочки overwrite).
+| Workflow | Trigger | Result |
+| --- | --- | --- |
+| Import source | Changes to `source/`, `rules/` or `game.json`, or manual dispatch | Adds strings, flags changed originals for review and hides missing entries. |
+| Sync translations | Approval dispatch, daily schedule or manual run | Commits approved files into language directories. Approval dispatches are throttled to about one per ten minutes. |
+| Release translation | Manual run with a language and version | Syncs the language and publishes a ZIP with translator credits. |
 
-## Как это работает
+Use the game version followed by the translation patch number. For example, the first Russian release for game 1.6 has tag `ru-1.6.0`. Run the release from master or the appropriate version branch.
 
-| Workflow | Когда | Что делает |
-|---|---|---|
-| **Import source** | push в `source/`, `rules/`, `game.json` | новые строки добавляются, изменённые помечают перевод «устаревшим», пропавшие скрываются |
-| **Sync translations** | через ~10 минут после утверждений на форуме, раз в сутки, вручную | выгружает утверждённые переводы в папки языков и коммитит |
-| **Release translation** | вручную: язык + версия | свежая синхронизация → `ru-1.6.0` в Releases с zip папки языка и титрами |
-
-Версии игры — ветками, как у RimWorld-ru: `master` — актуальная, `1.5`, `1.4` — старые. Релиз собирается из той ветки, где он запущен.
+The workflows use [scripts/forum.mjs](scripts/forum.mjs), which runs without third-party dependencies.

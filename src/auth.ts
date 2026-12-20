@@ -37,7 +37,7 @@ export async function verifyState(state: string): Promise<string> {
 
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
-/** Выпустить токен API/MCP. Возвращает сам токен — показать один раз, в БД только хеш. */
+/** Issue an API/MCP token. Return the raw token only once. */
 export async function createApiToken(userId: number, name: string, kind: 'personal' | 'oauth', clientId: string | null = null, days?: number) {
   const token = 'lf_' + randomBytes(24).toString('base64url');
   const [row] = await db()<{ id: number }[]>`
@@ -48,7 +48,7 @@ export async function createApiToken(userId: number, name: string, kind: 'person
   return { id: row.id, token };
 }
 
-/** Пользователь по токену API (lf_…). Обновляет last_used_at не чаще раза в минуту. */
+/** Resolve an lf_ token and refresh its last-use timestamp. */
 export async function userByApiToken(token: string): Promise<User | null> {
   const [u] = await db()<(User & { token_id: number })[]>`
     select u.id, u.login, u.avatar_url, u.is_admin, t.id as token_id
@@ -61,7 +61,7 @@ export async function userByApiToken(token: string): Promise<User | null> {
   return user;
 }
 
-/** Текущий пользователь: Authorization: Bearer <сессия сайта | токен lf_…>. */
+/** Authenticate a session or API bearer token. */
 export async function currentUser(c: Context): Promise<User | null> {
   const h = c.req.header('authorization');
   if (!h?.startsWith('Bearer ')) return null;
@@ -76,7 +76,7 @@ export async function currentUser(c: Context): Promise<User | null> {
   }
 }
 
-/** Создать/обновить пользователя после входа через GitHub. */
+/** Upsert the user after GitHub sign-in. */
 export async function upsertUser(gh: { id: number; login: string; avatar_url?: string }): Promise<User> {
   const admin = list('ADMIN_LOGINS').some((l) => l.toLowerCase() === gh.login.toLowerCase());
   const [u] = await db()<User[]>`
@@ -100,7 +100,7 @@ export async function isModerator(user: User | null, gameId: number, lang: strin
   return rows.length > 0;
 }
 
-/** Разрешён ли адрес возврата после входа (защита от открытого редиректа). */
+/** Validate the return URL to prevent open redirects. */
 export function allowedReturn(url: string, requestUrl: string): boolean {
   try {
     const u = new URL(url);

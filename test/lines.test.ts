@@ -30,7 +30,7 @@ describe('lines: gunpoint preset', () => {
   it('validates single line and structural lookalikes', () => {
     expect(f.validate!('Ок')).toEqual([]);
     expect(f.validate!('12')).toHaveLength(1);
-    expect(f.validate!('Они:')).toEqual([]); // кириллица не похожа на метку Them:/Me:
+    expect(f.validate!('Они:')).toEqual([]); // Cyrillic text does not match the Them: or Me: speaker markers.
     expect(f.validate!('Boss:')).toHaveLength(1);
     expect(f.validate!('a\nb')).toHaveLength(1);
   });

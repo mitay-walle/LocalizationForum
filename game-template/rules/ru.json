@@ -1,17 +1,17 @@
 [
   {
     "pattern": "\\s-\\s",
-    "message": "Между словами нужно длинное тире «—», а не дефис",
+    "message": "Use an em dash (—) between words",
     "level": "warn"
   },
   {
     "pattern": "\"",
-    "message": "Используйте кавычки-ёлочки «»",
+    "message": "Use guillemets (« »)",
     "level": "warn"
   },
   {
     "pattern": "\\.\\.\\.",
-    "message": "Используйте многоточие «…» одним символом",
+    "message": "Use a single ellipsis character (…)",
     "level": "warn"
   }
 ]

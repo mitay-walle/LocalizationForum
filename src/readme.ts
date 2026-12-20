@@ -1,9 +1,9 @@
-// README.md репозитория игры для игроков: как скачать и поставить перевод (Release, а не исходники репо).
-// Генерируется при каждой публикации. Раздел на языке каждого перевода игры, для которого есть текст,
-// плюс английский обзор всегда (он же покрывает английский и языки без своего текста). Текст детерминирован (без дат) — иначе каждая публикация давала бы новый коммит.
+// Generate installation instructions for players downloading release assets.
+// Include a section for each target language with available instructions.
+// Always include English and omit dates to avoid unrelated commits.
 import type { Game } from './sync.js';
 
-/** Плейсхолдеры: {title} {tag} {zip} {list} {latest} {forum} */
+/** Template variables: {title} {tag} {zip} {list} {latest} {forum} */
 interface Texts {
   name: string;
   intro: string;
@@ -124,7 +124,7 @@ const T: Record<string, Texts> = {
   },
 };
 
-/** Текст на языке перевода: точное совпадение, затем по основной части кода (pt-PT → pt-BR); нет — null. */
+/** Prefer an exact locale match, then the base language. */
 function textsFor(lang: string): Texts | null {
   if (T[lang]) return T[lang];
   const base = lang.toLowerCase().split('-')[0];
@@ -165,7 +165,7 @@ export function readme(game: Pick<Game, 'title' | 'slug' | 'repo' | 'source_lang
     ].join('\n');
   };
 
-  // Английский обзор — всегда: все языки и общая инструкция
+  // Include an English overview with all languages and installation instructions.
   const overview = [
     '## English',
     '',

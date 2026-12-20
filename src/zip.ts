@@ -1,4 +1,4 @@
-// Простой zip без сжатия (метод store), без зависимостей. Имена файлов в UTF-8.
+// Dependency-free ZIP writer using the store method and UTF-8 filenames.
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -15,7 +15,7 @@ function crc32(bytes: Uint8Array) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** Файл архива: текст (запишется в UTF-8) или готовые байты (например, в windows-1251 или с BOM). */
+/** Entries contain UTF-8 text or pre-encoded bytes. */
 export type ZipEntry = { path: string; content: string } | { path: string; data: Uint8Array };
 
 export function makeZip(files: ZipEntry[]): Uint8Array {

@@ -1,5 +1,5 @@
-/* LocalizationForum — без скруглений и обводок, глубина за счёт больших мягких теней.
-   Тема: data-theme="light|dark" на <html> или как в системе; размер текста — --base-size. */
+/* LocalizationForum layout and theme
+   Set data-theme on <html> or follow the system theme. Use --base-size for text. */
 :root {
   --base-size: 15px;
   --bg: #f1f0ec;
@@ -80,7 +80,7 @@ h1 { font-size: 1.6rem; margin: 0; letter-spacing: -0.01em; }
 h2 { font-size: 1.13rem; margin: 0 0 0.6rem; }
 code, kbd { font-family: var(--mono); font-size: 0.8rem; background: var(--field); padding: 0 0.3em; }
 
-/* --- шапка --- */
+/* Header */
 .top {
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; gap: 16px;
@@ -97,7 +97,7 @@ code, kbd { font-family: var(--mono); font-size: 0.8rem; background: var(--field
 
 .view { max-width: 1440px; margin: 0 auto; padding: 28px 24px 72px; }
 
-/* --- кнопки и поля --- */
+/* Buttons and fields */
 .btn {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 0.45em 1em;
@@ -121,10 +121,10 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),
 }
 input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow: 0 0 0 2px var(--accent), var(--shadow-soft); }
 
-/* --- карточки и панели --- */
+/* Cards and panels */
 .card, .panel, .str, .side { background: var(--panel); box-shadow: var(--shadow); }
 
-/* список игр */
+/* Game list */
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; flex-wrap: wrap; }
 .spacer { flex: 1; }
 .games { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); align-items: start; gap: 24px; }
@@ -147,7 +147,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .bar i { display: block; height: 100%; background: var(--accent); }
 .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.87rem; }
 
-/* страница перевода */
+/* Translation workspace */
 .view:has(.layout, .rich-layout, .game-settings) { max-width: none; }
 .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; }
 .layout:has(.side[hidden]) { grid-template-columns: minmax(0, 1fr); }
@@ -224,7 +224,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .vote.mine { box-shadow: inset 0 -2px currentColor; }
 .vtext { white-space: pre-wrap; word-break: break-word; }
 .vtext.chosen::before { content: '✓ '; color: var(--accent); font-weight: 700; }
-.vmeta { margin-bottom: 5px; font-size: 0.8rem; color: var(--muted); }
+.vmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 5px; font-size: 0.8rem; color: var(--muted); }
 .vactions { display: flex; gap: 3px; flex-direction: column; }
 .variant-icon { display: grid; place-items: center; min-height: 34px; background: transparent; color: var(--muted); border: none; cursor: pointer; }
 .variant-icon svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
@@ -292,7 +292,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 }
 .empty { padding: 48px; text-align: center; color: var(--muted); }
 
-/* --- уведомления --- */
+/* Notifications */
 .toast {
   position: fixed; z-index: 10; left: 50%; bottom: 24px; transform: translate(-50%, 12px);
   display: flex; align-items: center; gap: 14px;
@@ -304,7 +304,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .toast-undo { background: none; border: 0; color: inherit; text-decoration: underline; font-weight: 600; cursor: pointer; padding: 0; white-space: nowrap; }
 .toast-undo kbd { background: transparent; color: inherit; opacity: 0.7; }
 
-/* --- настройки интерфейса --- */
+/* Display preferences */
 .ui-menu {
   position: absolute; right: 0; top: calc(100% + 12px); z-index: 20; width: min(22rem, calc(100vw - 32px)); max-height: calc(100dvh - 90px); overflow-y: auto;
   background: var(--panel); box-shadow: var(--shadow-lift); padding: 16px 18px; display: grid; gap: 14px; white-space: normal;
@@ -321,7 +321,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .range-row { display: flex; align-items: center; gap: 10px; }
 .range-row input { flex: 1; accent-color: var(--accent); }
 
-/* --- управление играми, формы --- */
+/* Game management forms */
 .panel { padding: 22px 24px; }
 .settings { display: grid; gap: 24px; max-width: 840px; }
 .form { display: grid; gap: 14px; max-width: 840px; }
@@ -341,7 +341,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .panel.danger { box-shadow: var(--shadow), inset 4px 0 0 var(--bad); }
 .panel.accent { box-shadow: var(--shadow), inset 4px 0 0 var(--accent); }
 
-/* форматы */
+/* Formats */
 .formats { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
 .card.fmt { display: grid; gap: 4px; color: var(--ink); }
 .card.fmt:hover { text-decoration: none; }
@@ -355,7 +355,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .ptable th { color: var(--muted); font-weight: 500; }
 .preview { display: grid; gap: 8px; }
 
-/* токены */
+/* Tokens */
 .token-box { display: flex; gap: 8px; align-items: center; background: var(--accent-soft); padding: 10px 12px; }
 .token-box code { background: none; font-size: 0.87rem; word-break: break-all; flex: 1; }
 .copy-row { display: flex; gap: 8px; align-items: center; }
@@ -372,7 +372,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
   .ui-menu { position: fixed; left: 16px; right: 16px; top: 60px; width: auto; }
 }
 
-/* Этапы перевода языка */
+/* Translation stages */
 .stage { display: inline-block; padding: 1px 8px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
 .stage.open { background: var(--voting-soft); color: var(--voting); }
 .stage.review { background: var(--warn-soft); color: var(--warn); }
@@ -384,13 +384,13 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .stage-banner .seg button { flex: none; padding: 0.35em 0.9em; font-size: 0.82rem; white-space: nowrap; }
 .vote[disabled] { opacity: 0.5; cursor: default; }
 
-/* Бан и лимиты */
+/* Bans and contribution limits */
 .stage-banner.ban { background: var(--bad-soft); color: var(--bad); box-shadow: var(--shadow-soft), inset 4px 0 0 var(--bad); }
 .stage-banner.ban .muted { color: inherit; opacity: 0.8; }
 .limit-hint { margin: 8px 0 0; padding: 8px 12px; background: var(--warn-soft); color: var(--warn); font-size: 0.87rem; }
 .vmeta .link { font-size: inherit; }
 
-/* --- карточка игры на главной: вся кликабельна (растянутая ссылка заголовка), ссылки внутри — поверх --- */
+/* Make the entire game card clickable. */
 .game-card { position: relative; cursor: pointer; }
 .game-card .card-link { color: var(--ink); }
 .game-card .card-link:hover { text-decoration: none; }
@@ -401,7 +401,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .game-card .cover { display: block; width: calc(100% + 44px); max-width: none; margin: -20px -22px 14px; aspect-ratio: 460 / 215; object-fit: cover; background: var(--field); }
 .card-desc { margin: 6px 0 0; color: var(--muted); font-size: 0.93rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* --- обзор игры --- */
+/* Game overview */
 .game-hero { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); padding: 0; margin-bottom: 24px; overflow: hidden; }
 .game-hero:not(:has(.hero-cover)) { grid-template-columns: minmax(0, 1fr); }
 .hero-cover { display: block; width: 100%; height: 100%; min-height: 100%; aspect-ratio: 460 / 215; object-fit: cover; background: var(--field); }
@@ -441,7 +441,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .ov-addlang { margin-top: 12px; max-width: 640px; }
 .ov-credits { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 
-/* --- выбор языков: чипы + добавление --- */
+/* Language chips and picker */
 .field { display: grid; gap: 5px; font-weight: 500; min-width: 0; align-content: start; }
 .field small { font-weight: 400; color: var(--muted); }
 .field-label { font-weight: 500; }
@@ -456,7 +456,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .lp-err { color: var(--bad); font-weight: 400; }
 .lp-err:empty { display: none; }
 
-/* --- шапка и заголовки страниц не вылезают за экран на узких окнах --- */
+/* Constrain headings and navigation on narrow screens. */
 .top { flex-wrap: wrap; row-gap: 8px; }
 .account { flex-wrap: wrap; justify-content: flex-end; min-width: 0; margin-left: auto; row-gap: 6px; }
 .page-head > * { min-width: 0; }
@@ -471,7 +471,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
   .ov-actions { justify-content: flex-start; }
 }
 @media (max-width: 760px) {
-  /* 1fr = minmax(auto, 1fr): без minmax(0, …) колонка растягивалась по самому широкому содержимому */
+  /* Use minmax(0, 1fr) to let columns shrink below their intrinsic width. */
   .layout { grid-template-columns: minmax(0, 1fr); }
   .layout > * { min-width: 0; }
   .side-sort { flex-wrap: wrap; }
@@ -481,15 +481,15 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .stage-banner .seg { flex-wrap: wrap; max-width: 100%; }
 
 
-/* Сервер недоступен — показываем сохранённую копию (снимок с GitHub Pages) */
+/* Read-only snapshot while the API is unavailable */
 .snapshot-banner { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center; padding: 10px 24px; background: var(--warn-soft); color: var(--warn); box-shadow: var(--shadow-soft); font-size: 0.93rem; text-align: center; }
 
-/* Выбор языков для публикации */
+/* Select languages for publication */
 .pub-langs { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
 .pub-langs legend { font-weight: 500; padding: 0; margin-bottom: 4px; }
 .pub-langs label.check { flex-wrap: wrap; }
 
-/* Кодировки */
+/* Encodings */
 .ov-name { display: grid; gap: 2px; }
 .enc-label { font-size: 0.75rem; }
 .enc-row { display: grid; gap: 4px; }
@@ -497,7 +497,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .enc-warn { color: var(--warn); font-weight: 400; }
 .enc-warn:empty { display: none; }
 
-/* Ревизии перевода */
+/* Translation revisions */
 .rev-label { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
 .ov-stage { display: grid; gap: 2px; justify-items: start; }
 .rev-box { margin: -6px 0 14px; }
@@ -507,7 +507,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .rev-confirm p { margin: 0; }
 .rev-confirm select { width: auto; max-width: 100%; }
 
-/* Форматы файлов: таблица «расширение → формат» в настройках игры */
+/* Extension mappings in game settings */
 .fmap-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .fmap-table th, .fmap-table td { text-align: left; padding: 6px 8px; vertical-align: middle; }
 .fmap-table th { color: var(--muted); font-weight: 500; }
@@ -520,7 +520,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .ov-formats { font-size: 0.85rem; margin-top: -4px; }
 @media (max-width: 560px) { .fmap-table th.num:nth-child(3), .fmap-table td.num:nth-child(3) { display: none; } }
 
-/* Оригинальные файлы в настройках игры */
+/* Source files in game settings */
 .orig-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .orig-tools input[type=search] { flex: 1 1 220px; }
 .orig-tools .orig-sort { flex: 0 1 280px; margin: 0; }

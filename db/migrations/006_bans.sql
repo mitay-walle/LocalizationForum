@@ -1,5 +1,5 @@
--- Баны: game_id = null — на всём форуме, иначе только в этой игре; until = null — бессрочно.
--- Забаненный может читать, но не предлагать, не голосовать, не удалять свои варианты, не создавать игры и не загружать файлы.
+-- A null game_id denotes a site-wide ban.
+-- Banned users retain read access but cannot contribute.
 create table bans (
   id          bigserial primary key,
   user_id     bigint not null references users(id) on delete cascade,
@@ -12,5 +12,5 @@ create table bans (
 create index bans_user_idx on bans (user_id);
 create index bans_game_idx on bans (game_id);
 
--- Лимит «вариантов в час» считает варианты пользователя по времени создания
+-- Count submissions across all games for the hourly limit.
 create index variants_author_created_idx on variants (author_id, created_at);
