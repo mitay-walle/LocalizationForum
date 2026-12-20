@@ -372,7 +372,9 @@ app.get('/share/:slug/:lang', async c => {
   const value = query.get('approved') === '1' ? row?.approved : variant ? row?.variant : row?.source;
   if (value == null) return c.redirect(target);
   const text = previewText(game, row.key, value, query);
-  return c.html(sharePage(game, row.file, text, target, c.req.url));
+  const canonical = new URL(c.req.path, c.req.url);
+  canonical.search = query.toString();
+  return c.html(sharePage(game, row.file, text, target, canonical.href));
 });
 
 app.get('/games/:slug/strings', async (c) => {

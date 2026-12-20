@@ -2861,7 +2861,7 @@ document.addEventListener('click', async (e) => {
       const url = card ? selectionLink(copy, state.modes.get(Number(card.dataset.string)) || 'preview') : copy.dataset.copy;
       if (card && !snapshot.on) {
         const [path, query] = new URL(url).hash.slice(1).split('?');
-        const shared = new URL('/api/share/' + path.slice('/g/'.length), location.origin);
+        const shared = new URL(API + '/share/' + path.slice('/g/'.length), location.origin);
         shared.search = query;
         const source = copy.closest('.str-src')?.querySelector('.source');
         if (source) shared.searchParams.set('source', source.lang);
