@@ -1074,7 +1074,7 @@ function renderOriginal(row) {
     }
     return html + esc(text.slice(cursor));
   };
-  return `<div class="source" lang="${esc(code)}">${fallback}${renderRich(value, row.key, state.game.rich_text, state.slug, state.modes.get(row.id), annotate)}</div>`;
+  return `<div class="source" tabindex="0" lang="${esc(code)}">${fallback}<span data-source-text>${renderRich(value, row.key, state.game.rich_text, state.slug, state.modes.get(row.id), annotate)}</span></div>`;
 }
 
 const hideGlossaryTip = setupTooltips(view, el => {
@@ -1162,7 +1162,7 @@ function renderString(s) {
   // Утверждённый вариант уже показан блоком «утверждено» — в списке его не дублируем
   const chosenVariant = s.stale ? null : s.variants.find((v) => v.id === s.approved_variant);
   const approved = s.approved_text != null
-    ? `<div class="approved ${s.stale ? 'stale' : ''}">${s.stale ? `<span class="badge">${t('str.sourceChanged')}</span>` : ''}<div class="atext">${format(s.approved_text)}</div><span class="meta">${t('str.approved')}${s.approved_by ? ` · ${esc(s.approved_by)}` : ''}${chosenVariant ? ` · ${t('str.author', { name: esc(chosenVariant.author || t('str.anon')) })}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}` : ''}</span>${mod ? `<button class="btn small unapprove" data-act="unapprove" data-id="${s.id}">${t('str.unapprove')}</button>` : ''}</div>`
+    ? `<div class="approved ${s.stale ? 'stale' : ''}">${s.stale ? `<span class="badge">${t('str.sourceChanged')}</span>` : ''}<div class="atext" tabindex="0">${format(s.approved_text)}</div><span class="meta">${t('str.approved')}${s.approved_by ? ` · ${esc(s.approved_by)}` : ''}${chosenVariant ? ` · ${t('str.author', { name: esc(chosenVariant.author || t('str.anon')) })}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}` : ''}</span>${mod ? `<button class="btn small unapprove" data-act="unapprove" data-id="${s.id}">${t('str.unapprove')}</button>` : ''}</div>`
     : '';
   const variants = s.variants
     .filter((v) => v !== chosenVariant)
@@ -1170,7 +1170,7 @@ function renderString(s) {
       const canDelete = me && state.stage !== 'done' && ((v.author === me.login && canPropose) || mod);
       return `<li class="variant">
         <div><header class="vmeta">${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${banLink(v.author)}</header>
-          <div class="vtext">${format(v.text)}</div></div>
+          <div class="vtext" tabindex="0">${format(v.text)}</div></div>
         <div class="vactions">
           <button class="vote ${v.mine ? 'mine' : ''}" data-act="vote" data-id="${v.id}" data-mine="${v.mine ? 1 : 0}" title="${esc(voteTitle(v))}" ${canVote ? '' : 'disabled'}>▲<span>${v.votes}</span></button>
           ${mod ? `<button class="variant-icon" aria-label="${t('str.approve')}" title="${t('str.approve')}" data-act="approve" data-id="${s.id}" data-variant="${v.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button>` : ''}
@@ -1405,6 +1405,16 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('keydown', (e) => {
   const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
+  if (!typing && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey &&
+      (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) {
+    const block = e.target.closest?.('.str :is(.source, .vtext, .atext)');
+    if (block) {
+      e.preventDefault();
+      const text = block.querySelector('[data-source-text]') || block;
+      window.getSelection().selectAllChildren(text);
+      return;
+    }
+  }
   if (!typing && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     undoLast();
