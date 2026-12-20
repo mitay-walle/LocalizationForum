@@ -9,7 +9,7 @@ it('round trips language-specific notes, descriptions, sprites, markup and fonts
   const ru = { term: 'Amy', lang: 'ru', translation: 'Эмми', description: 'Героиня', source_description: 'Hero', note: 'NPC', sprite_id: 'a' };
   const de = { ...ru, lang: 'de', translation: 'Amy', description: 'Heldin', source_description: 'Heroine', note: '', sprite_id: '' };
   const png = PNG.sync.write(new PNG({ width: 3, height: 3 }));
-  const rich = { rules: zzRules, assets: { 'LOG000-0.png': 'logo', 'PortalSerif.ttf': 'font' } };
+  const rich = { rules: zzRules, assets: { 'LOG000-0.png': 'logo', 'FNT000.sample.png': 'sample' } };
   const zip = await packGlossary([ru, de], 'en', async () => png, rich);
   const pkg = await unpackGlossary(new Uint8Array(await zip.arrayBuffer()), 'en');
   expect(pkg.entries).toHaveLength(2);
@@ -17,7 +17,7 @@ it('round trips language-specific notes, descriptions, sprites, markup and fonts
   expect(Buffer.from(pkg.entries[0].png)).toEqual(png);
   expect(pkg.entries[1]).toMatchObject({ lang: 'de', source_description: 'Heroine', note: '', png: undefined });
   expect(pkg.rich?.rules).toEqual(zzRules);
-  expect(pkg.rich?.files.map(f => f.name)).toEqual(['LOG000-0.png','PortalSerif.ttf']);
+  expect(pkg.rich?.files.map(f => f.name)).toEqual(['LOG000-0.png','FNT000.sample.png']);
 });
 
 it('rejects broken term and image references', async () => {

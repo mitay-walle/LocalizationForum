@@ -22,7 +22,24 @@ it('matches only visible language, grouping translations and preferring longer t
 it('renders marked credits in both original and proposed text', () => {
   for (const title of ['Author & Scripting', '作者和脚本', 'Авторы и скрипты']) {
     const parts = richParts('02{5*' + title + '}~~Blättgen, Sascha~Nitsche, Michael', 'strings.02_5_author', zzRules);
-    expect(parts).toMatchObject([{text:'02'}, {rule:{font:'PortalSans.ttf'}}, {text:title}, {end:true}, {rule:{break:true}}, {rule:{break:true}}, {text:'Blättgen, Sascha'}, {rule:{break:true}}, {text:'Nitsche, Michael'}]);
+    expect(parts).toMatchObject([{text:'02'}, {rule:{styleName:'FNT003'}}, {text:title}, {end:true}, {rule:{break:true}}, {rule:{break:true}}, {text:'Blättgen, Sascha'}, {rule:{break:true}}, {text:'Nitsche, Michael'}]);
   }
   expect(richParts('hello','x',[{open:'',close:'}'}])).toEqual([{text:'hello'}]);
+});
+
+it('preserves all literal markers and the original text in markup view', () => {
+  const input = '07{5*Special Thanks to…}~~{6001}~{5*Thanks to…}';
+  const parts = richParts(input, 'strings.07', zzRules);
+  expect(parts.map(part => 'marker' in part ? part.marker : part.text).join('')).toBe(input);
+  expect(parts.map(part => 'marker' in part ? part.marker : null).filter(Boolean)).toEqual(['{5*', '}', '~', '~', '{6001}', '~', '{5*', '}']);
+});
+
+it('maps native sprite slots and all five font styles by row context', () => {
+  const assets = zzRules as Array<{sprite?:string; styleName?:string}>;
+  expect(new Set(assets.map(r => r.sprite).filter(Boolean)).size).toBe(156);
+  expect(new Set(assets.map(r => r.styleName).filter(Boolean)).size).toBe(5);
+  expect(richParts('{401}', 'strings.example', zzRules)).toMatchObject([{rule:{sprite:'CLS000-1.png'}}]);
+  expect(richParts('{401}', 'dialogue.example', zzRules)).toEqual([{text:'{401}'}]);
+  expect(richParts('{100}', 'FNT001.example', zzRules)).toMatchObject([{rule:{sprite:'INF000-0.png'}}]);
+  expect(richParts('{383}', 'dialogue.example', zzRules)).toMatchObject([{rule:{sprite:'ITM000-83.png'}}]);
 });

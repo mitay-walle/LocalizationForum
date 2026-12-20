@@ -1,5 +1,5 @@
 import { selectedSource, setupTooltips, termRanges } from './source-view.js';
-import { glossaryTabs, richPanel, setupExamples } from './rich-panel.js';
+import { glossaryTabs, richPanel, setupExamples, renderAssets } from './rich-panel.js';
 import { richParts, installFonts } from './rich.js';
 import { packGlossary, unpackGlossary } from './glossary-package.js';
 import { makeZip, spriteFiles, matchSprites } from './zip.js';
@@ -403,17 +403,21 @@ function assetPath(slug) {
   return API + '/games/' + encodeURIComponent(slug) + '/rich-text/';
 }
 
-function renderRich(value, key, config, slug, raw = true, plain = esc) {
+function renderRich(value, key, config, slug, markup = false, plain = esc) {
   if (!config?.rules?.length) return plain(value);
   const parts = richParts(value, key, config.rules);
   if (!parts.some(p => p.rule)) return plain(value);
-  const html = parts.map(({ text, rule, end }) => {
+  return parts.map(({ text, rule, end, marker }) => {
+    if (markup && marker) {
+      const kind = rule?.sprite ? 'sprite' : rule?.break ? 'break' : 'style';
+      return `<span class="rt-token rt-${kind}">${esc(marker)}</span>`;
+    }
     if (end) return '</span>';
     if (!rule) return plain(text);
     if (rule.break) return '<br>';
     if (rule.sprite) {
       const id = config.assets?.[rule.sprite];
-      return id ? '<img class="rich-icon" src="' + esc(assetPath(slug) + id) + '" alt="' + esc(rule.token) + '" title="' + esc(rule.token) + '">' : esc(rule.token);
+      return id ? '<img class="rich-icon" loading="lazy" src="' + esc(assetPath(slug) + id) + '" alt="' + esc(rule.token) + '" title="' + esc(rule.token) + '">' : esc(rule.token);
     }
     const styles = [];
     if (rule.color && /^#[a-f0-9]{6}$/i.test(rule.color)) styles.push('color:' + rule.color);
@@ -428,12 +432,11 @@ function renderRich(value, key, config, slug, raw = true, plain = esc) {
     else if (['serif','sans-serif','monospace','system-ui'].includes(rule.font)) styles.push('font-family:' + rule.font);
     return '<span style="' + esc(styles.join(';')) + '">';
   }).join('');
-  return html + (raw ? '<details class="rich-raw"><summary>' + t('gl.raw') + '</summary>' + esc(value) + '</details>' : '');
 }
 
 function richEditor(panel, game, slug, splitBatches) {
   const editor = panel.querySelector('[data-json]');
-  const files = panel.querySelector('input[type=file]');
+  const pickers = [...panel.querySelectorAll('input[type=file]')];
   const status = panel.querySelector('[aria-live]');
   const save = panel.querySelector('[data-rich-save]');
   const url = '/games/' + encodeURIComponent(slug) + '/rich-text';
@@ -443,16 +446,17 @@ function richEditor(panel, game, slug, splitBatches) {
     installFonts(game.rich_text, assetPath(slug));
     display(game.rich_text?.rules);
     if (!editor) return;
-    files.value = '';
+    for (const picker of pickers) picker.value = '';
     status.textContent = '';
-    panel.querySelector('[data-assets]').textContent = Object.keys(game.rich_text?.assets || {}).join(', ');
+    renderAssets(panel, game.rich_text || {}, assetPath(slug), esc, rule =>
+      renderRich(rule.open + t('gl.exampleWord') + ' · Amy 123' + rule.close, rule.prefix || '', game.rich_text, slug));
   }
   refresh();
   if (!editor) return;
   panel.querySelector('[data-reset]').onclick = refresh;
   async function apply(rich, check = false) {
     if (new Set(rich.files.map(f => f.name)).size !== rich.files.length) throw Error(t('gl.packageError'));
-    const batches = splitBatches(rich.files.map(f => ({ name: f.name, base64: toBase64(f.data) })));
+    const batches = splitBatches(rich.files.map(f => ({ name: f.name, base64: toBase64(f.data) })), 3800000);
     let result;
     for (const files of batches) {
       result = await api(url + (check ? '?preview=1' : ''), { method: 'POST', body: { rules: rich.rules, files } });
@@ -466,7 +470,7 @@ function richEditor(panel, game, slug, splitBatches) {
   save.onclick = async () => {
     save.disabled = true;
     try {
-      const selected = Array.from(files.files);
+      const selected = pickers.flatMap(picker => Array.from(picker.files));
       if (selected.reduce((sum,f) => sum + f.size, 0) > 64 * 1024 * 1024) throw Error(t('gl.packageError'));
       const rich = { rules: JSON.parse(editor.value), files: await Promise.all(selected.map(async f =>
         ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }))) };
@@ -544,7 +548,7 @@ async function renderGlossary(slug, richTab) {
   const box = view.querySelector('.glossary');
   glossaryTabs(box, richTab);
   const applyRich = richEditor(box.querySelector('[data-rich]'), game, slug, splitBatches);
-  const search = box.querySelector('input[type=search]');
+  const search = box.querySelector('#terms-panel input[type=search]');
   const rows = box.querySelector('[data-rows]');
   let entries = [];
   function draw() {
@@ -593,13 +597,13 @@ async function renderGlossary(slug, richTab) {
     form.elements[item ? 'translation' : 'term'].focus();
   }
   search.oninput = draw;
-  function splitBatches(items) {
+  function splitBatches(items, limit = 3000000) {
     // Спрайты могут превысить лимит тела запроса Vercel. Разбиваем по размеру JSON.
     const batches = [[]];
     let size = 0;
     for (const item of items) {
       const bytes = new Blob([JSON.stringify(item)]).size + 1;
-      if (batches.at(-1).length >= 1000 || (size + bytes > 3000000 && size)) {
+      if (batches.at(-1).length >= 1000 || (size + bytes > limit && size)) {
         batches.push([]);
         size = 0;
       }
@@ -806,7 +810,10 @@ async function renderGame(slug, lang, q) {
   const originals = game.source_languages || [game.source_lang];
   const preferred = store.get('source:' + slug);
   const original = originals.includes(preferred) ? preferred : game.source_lang;
-  state = { slug, lang, game, original, data, params, files: files.files, stage, can, ban, canManage };
+  state = { slug, lang, game, original, markup: new Set(), data, params, files: files.files, stage, can, ban, canManage };
+  for (const row of data.strings) {
+    if (store.get('text-mode:' + slug + ':' + row.id) === 'markup') state.markup.add(row.id);
+  }
   const st = stats.find((s) => s.lang === lang) || { approved: 0, stale: 0, voting: 0, total: 0 };
   state.st = st;
 
@@ -945,7 +952,7 @@ function renderOriginal(row) {
     }
     return html + esc(text.slice(cursor));
   };
-  return `<div class="source" lang="${esc(code)}">${fallback}${renderRich(value, row.key, state.game.rich_text, state.slug, true, annotate)}</div>`;
+  return `<div class="source" lang="${esc(code)}">${fallback}${renderRich(value, row.key, state.game.rich_text, state.slug, state.markup.has(row.id), annotate)}</div>`;
 }
 
 const hideGlossaryTip = setupTooltips(view, el => {
@@ -972,24 +979,40 @@ document.addEventListener('visibilitychange', async () => {
     if (page !== state || JSON.stringify(rich_text) === JSON.stringify(page.game.rich_text)) return;
     page.game.rich_text = rich_text;
     installFonts(rich_text, assetPath(page.slug));
-    hideGlossaryTip();
-    for (const row of page.data.strings) {
-      const card = view.querySelector(`[data-string="${row.id}"]`);
-      if (!card) continue;
-      const next = document.createElement('template');
-      next.innerHTML = renderString(row);
-      for (const selector of ['.source', '.atext', '.vtext', '.draft-tools']) {
-        const updated = next.content.querySelectorAll(selector);
-        card.querySelectorAll(selector).forEach((el, i) => { if (updated[i]) el.replaceWith(updated[i]); });
-      }
-      const draft = card.querySelector('.rich-draft');
-      if (draft) draft.innerHTML = renderRich(card.querySelector('textarea').value, row.key, rich_text, page.slug, false);
-    }
+    for (const row of page.data.strings) updateTextMode(row);
   } catch { /* Offline: keep the current page. */ }
 });
 
+function updateTextMode(row) {
+  const card = view.querySelector(`[data-string="${row.id}"]`);
+  if (!card) return;
+  hideGlossaryTip();
+  const next = document.createElement('template');
+  next.innerHTML = renderString(row);
+  for (const selector of ['.text-mode', '.source', '.atext', '.vtext', '.draft-tools']) {
+    const updated = next.content.querySelectorAll(selector);
+    card.querySelectorAll(selector).forEach((el, i) => { if (updated[i]) el.replaceWith(updated[i]); });
+  }
+  const draft = card.querySelector('.rich-draft');
+  if (draft) draft.innerHTML = renderRich(card.querySelector('textarea').value, row.key, state.game.rich_text, state.slug, state.markup.has(row.id));
+}
+
+view.addEventListener('click', event => {
+  const button = event.target.closest('[data-mode]');
+  if (!button || button.getAttribute('aria-pressed') === 'true') return;
+  const card = button.closest('[data-string]');
+  const row = state.data.strings.find(s => s.id == card.dataset.string);
+  const mode = button.dataset.mode;
+  if (mode === 'markup') state.markup.add(row.id);
+  else state.markup.delete(row.id);
+  store.set('text-mode:' + state.slug + ':' + row.id, mode === 'markup' ? mode : null);
+  updateTextMode(row);
+  card.querySelector(`[data-mode="${mode}"]`).focus({ preventScroll: true });
+});
+
 function renderString(s) {
-  const format = value => renderRich(value, s.key, state.game.rich_text, state.slug);
+  const markup = state.markup.has(s.id);
+  const format = value => renderRich(value, s.key, state.game.rich_text, state.slug, markup);
   const tags = (state.game.rich_text?.rules || []).filter(r => s.key.startsWith(r.prefix || ''));
   const mod = state.data.canModerate && state.can.approve;
   const { propose: canPropose, vote: canVote } = state.can;
@@ -1020,6 +1043,10 @@ function renderString(s) {
     })
     .join('');
   return `<article class="str" data-string="${s.id}">
+    <div class="text-mode">${tags.length ? `<div role="group" aria-label="${t('str.mode')}">
+      <button type="button" data-mode="markup" aria-pressed="${markup}">${t('str.markup')}</button>
+      <button type="button" data-mode="preview" aria-pressed="${!markup}">${t('gl.sample')}</button>
+    </div>` : ''}</div>
     <div class="str-src">
       <button class="string-key" type="button" aria-label="${t('str.keyTip')}" data-string-key>#</button>
       ${s.context ? `<div class="context">${esc(s.context)}</div>` : ''}
@@ -1031,7 +1058,7 @@ function renderString(s) {
     ${limitHint && !mod ? `<p class="muted limit-hint">${limitHint}</p>` : canPropose || mod ? `<div class="propose">
       <textarea rows="1" placeholder="${esc(me ? t('str.placeholder') : t('str.loginToPropose'))}" data-act="draft" data-id="${s.id}" ${me ? '' : 'disabled'}></textarea>
       <div class="draft-tools">${tags.length ? `<div class="rich-draft"></div><select data-tags aria-label="${t('gl.insert')}">
-        <option value="">${t('gl.insert')}</option>${tags.map((r,i) => `<option value="${i}">${esc(r.token || r.open + '…' + r.close)} · ${esc(r.sprite || r.font || '')}</option>`).join('')}</select>` : ''}</div>
+        <option value="">${t('gl.insert')}</option></select>` : ''}</div>
       <div class="propose-row" hidden>
         ${canPropose ? `<button class="btn primary small" data-act="propose" data-id="${s.id}">${t('str.propose')}</button>` : ''}
         ${mod ? `<button class="btn small" data-act="approve-text" data-id="${s.id}">${t('str.approveText')}</button>` : ''}
@@ -1171,6 +1198,15 @@ async function refreshCard(card) {
   card.outerHTML = renderString(fresh);
 }
 
+// Build the potentially large tag list only for the active editor.
+view.addEventListener('focusin', e => {
+  const menu = e.target.closest('.propose')?.querySelector('[data-tags]');
+  if (!menu || menu.options.length > 1) return;
+  const row = state.data.strings.find(s => s.id == menu.closest('[data-string]').dataset.string);
+  const tags = state.game.rich_text.rules.filter(r => row.key.startsWith(r.prefix || ''));
+  tags.forEach((r, i) => menu.add(new Option((r.token || r.open + '…' + r.close) + ' · ' + (r.sprite || r.styleName || r.font || ''), String(i))));
+});
+
 document.addEventListener('change', e => {
   const menu = e.target.closest('[data-tags]');
   if (!menu || !menu.value) return;
@@ -1193,7 +1229,7 @@ document.addEventListener('input', (e) => {
   const draft = card.querySelector('.rich-draft');
   if (draft) {
     const row = state.data.strings.find(s => s.id == ta.dataset.id);
-    draft.innerHTML = renderRich(ta.value, row.key, state.game.rich_text, state.slug, false);
+    draft.innerHTML = renderRich(ta.value, row.key, state.game.rich_text, state.slug, state.markup.has(row.id));
   }
   ta.style.height = 'auto';
   ta.style.height = ta.scrollHeight + 2 + 'px';

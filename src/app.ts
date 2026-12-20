@@ -999,14 +999,18 @@ function prepareRich(input: { rules: unknown; files?: { name: string; base64: st
   if (!parsed.success) return fail(400, 'Rich text — ' + parsed.error.issues[0].path.join('.') + ' ' + parsed.error.issues[0].message);
   const rules = parsed.data;
   const names = new Set<string>();
+  const samples = new Set<string>();
   for (const r of rules) {
     if ('sprite' in r) names.add(r.sprite);
+    if ('styleName' in r && r.styleName) samples.add(r.styleName + '.sample.png');
     if ('font' in r && r.font?.includes('.')) names.add(r.font);
   }
   const files = input.files ?? [];
   if (!Array.isArray(files) || files.length > 512) return fail(400, 'Проверьте файлы');
   const uploads = new Map<string, { mime: string; content: Buffer }>();
   for (const f of files) {
+    if (samples.has(f?.name) || (typeof f?.name === 'string' && /\.(woff2|ttf|otf)\.png$/.test(f.name) && names.has(f.name.slice(0, -4))))
+      names.add(f.name);
     if (!names.has(f?.name) || uploads.has(f.name) || typeof f.base64 !== 'string' || f.base64.length > 2800000)
       return fail(400, 'Файл не указан в правилах, повторяется или больше 2 МиБ');
     if (f.name.endsWith('.png')) {
@@ -1020,23 +1024,29 @@ function prepareRich(input: { rules: unknown; files?: { name: string; base64: st
       uploads.set(f.name, { mime: 'font/' + ext, content });
     }
   }
-  return { rules, names, uploads };
+  return { rules, names, uploads, samples };
 }
 
-async function saveRich(sql: import('postgres').TransactionSql, gameId: number, { rules, names, uploads }: ReturnType<typeof prepareRich>) {
+async function saveRich(sql: import('postgres').TransactionSql, gameId: number, { rules, names, uploads, samples }: ReturnType<typeof prepareRich>) {
   const assets: Record<string, string> = {};
   const [row] = await sql`select rich_text from games where id = ${gameId} for update`;
+  // Keep the paired PNG across rule-only edits and uploads split across requests.
+  for (const sample of samples) if (row.rich_text?.assets?.[sample]) names.add(sample);
+  for (const font of [...names]) {
+    if (/\.(woff2|ttf|otf)$/.test(font) && row.rich_text?.assets?.[font + '.png']) names.add(font + '.png');
+  }
+  const inserts = [];
   for (const name of names) {
     const upload = uploads.get(name);
     if (upload) {
       const id = randomUUID();
-      await sql`insert into rich_assets(game_id, id, mime, content) values
-        (${gameId}, ${id}, ${upload.mime}, ${upload.content})`;
+      inserts.push({ game_id: gameId, id, ...upload });
       assets[name] = id;
     } else if (row.rich_text?.assets?.[name]) {
       assets[name] = row.rich_text.assets[name];
     }
   }
+  if (inserts.length) await sql`insert into rich_assets ${sql(inserts, 'game_id', 'id', 'mime', 'content')}`;
   await sql`update games set rich_text = ${sql.json({ rules, assets } as never)} where id = ${gameId}`;
   await sql`delete from rich_assets where game_id = ${gameId} and not (id = any(${sql.array(Object.values(assets))}::uuid[]))`;
   return { rules, assets, missing: [...names].filter(name => !assets[name]) };

@@ -19,7 +19,7 @@ export async function unpackGlossary(bytes, source, decompress, maxBytes = 64 * 
   const files = await readArchive(bytes, decompress, maxBytes);
   const documents = new Map(), images = new Map(), assets = new Map();
   for (const { path, name, data } of files) {
-    if (/^(icons\/[^/]+\.png|fonts\/[^/]+\.(woff2|ttf|otf))$/.test(path)) {
+    if (/^(icons\/[^/]+\.png|fonts\/[^/]+\.(?:(?:woff2|ttf|otf)(?:\.png)?|sample\.png))$/.test(path)) {
       const file = path.split('/')[1];
       if (assets.has(file)) throw Error(path);
       assets.set(file, data);
@@ -92,7 +92,7 @@ export async function packGlossary(entries, source, load, rich) {
   docs.set('sprites', sprites);
   if (rich) {
     docs.set('rich-text', { rules: rich.rules });
-    for (const [file, id] of Object.entries(rich.assets)) paths.set(id, (file.endsWith('.png') ? 'icons/' : 'fonts/') + file);
+    for (const [file, id] of Object.entries(rich.assets)) paths.set(id, (/\.(?:(?:woff2|ttf|otf)(?:\.png)?|sample\.png)$/.test(file) ? 'fonts/' : 'icons/') + file);
   }
   const files = Array.from(docs, ([name, doc]) => ({ path: name + '.json', content: JSON.stringify(doc, null, 2) }));
   const queue = [...paths];

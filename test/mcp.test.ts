@@ -348,7 +348,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     });
     expect((await direct(terms.entries[0].sprite_id)).status).toBe(409);
     expect((await direct(updated.sprite_id)).status).toBe(200);
-    const rules = [{ token: '{6001}', sprite: 'logo.png' }, { open: '{4*', close: '}', font: 'serif' }];
+    const rules = [{ token: '{6001}', sprite: 'logo.png' }, { open: '{4*', close: '}', styleName: 'FNT000' }];
     const pack = makeZip([
       { path: 'en.json', content: JSON.stringify({ a: { text: 'Fairy', description: 'Spirit' } }) },
       { path: 'ru.json', content: JSON.stringify({ a: { text: 'Фея', description: 'Дух' } }) },
@@ -356,6 +356,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
       { path: 'sprites/a.png', bytes: image },
       { path: 'rich-text.json', content: JSON.stringify({ rules }) },
       { path: 'icons/logo.png', bytes: image },
+      { path: 'fonts/FNT000.sample.png', bytes: image },
     ]);
     const input = { archive_base64: Buffer.from(await pack.arrayBuffer()).toString('base64') };
     expect((await invoke('import_glossary_zip', input)).data).toMatchObject({ saved: 0, pairs: 1, richRules: 2, sprites: 1 });
@@ -367,6 +368,7 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect(liveRich.body.rich_text).toEqual(rich);
     expect(liveRich.headers.get('cache-control')).toBe('no-store');
     expect(rich.rules).toEqual(rules);
+    expect(rich.assets['FNT000.sample.png']).toBeTruthy();
     const icon = '/api/games/parallel/rich-text/' + rich.assets['logo.png'];
     expect((await req(icon)).status).toBe(200);
     expect((await req(icon.replace('/parallel/', '/g/'))).status).toBe(404);

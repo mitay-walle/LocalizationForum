@@ -1,10 +1,34 @@
-export const zzRules = [
-  { prefix: 'dialogue.', open: '{4*', close: '}', font: 'PortalSerif.ttf', bold: true, color: '#f2d2aa', outline: '#24170e', spacing: 0.035 },
-  { prefix: 'strings.', open: '{5*', close: '}', font: 'PortalSans.ttf', size: 1.15, bold: true, color: '#fff7e6', outline: '#211911' },
-  { token: '{6000}', sprite: 'LOG000-0.png' },
-  { token: '{6001}', sprite: 'LOG000-1.png' },
-  { token: '~', break: true },
+// Native inline slots depend on the base font. The current game uses
+// FNT000 for strings and FNT003 for dialogue. Other contexts can be
+// previewed using their font prefix or reassigned in the glossary.
+const zzFonts = [
+  { styleName: 'FNT000', bold: true, color: '#f2d2aa', outline: '#24170e', spacing: .035 },
+  { styleName: 'FNT001', size: 1.3, bold: true, color: '#ffe3b5', outline: '#24170e', spacing: .06 },
+  { styleName: 'FNT002', size: .9, color: '#fff7e6', outline: '#211911' },
+  { styleName: 'FNT003', size: 1.15, bold: true, color: '#92ded7', outline: '#102424' },
+  { styleName: 'FNT004', size: 1.6, italic: true, color: '#ffffff', outline: '#161616', spacing: .05 },
 ];
+const frames = { FSP000: 20, ITM000: 84, CLS000: 15, CLS001: 15, INF000: 20, LOG000: 2 };
+const contexts = {
+  'dialogue.': [1, 2, 'FSP000', 'ITM000', 0, 0, 'LOG000', 'CLS001', 4],
+  'strings.': [1, 2, 'FSP000', 'ITM000', 'CLS000', 3, 'LOG000', 'CLS001', 4],
+  'FNT001.': [2, 'INF000', 0],
+  'FNT002.': [1, 'INF000', 'FSP000', 'ITM000', 'CLS000', 'CLS001'],
+};
+export const zzRules = [{ token: '~', break: true }];
+for (const [prefix, slots] of Object.entries(contexts)) {
+  slots.forEach((sheet, slot) => {
+    if (typeof sheet === 'number') {
+      zzRules.push({ prefix, open: '{' + slot + '*', close: '}', ...zzFonts[sheet] });
+      return;
+    }
+    for (let i = 0; i < frames[sheet]; i++) {
+      const digits = sheet === 'LOG000' || (sheet === 'INF000' && i >= 17) ? 3 : 2;
+      zzRules.push({ prefix, token: '{' + slot + String(i).padStart(digits, '0') + '}', sprite: sheet + '-' + i + '.png' });
+    }
+  });
+}
+zzRules.sort((a,b) => Number(!!b.open) - Number(!!a.open));
 
 const fonts = new Map();
 export function installFonts(config, url) {
@@ -33,7 +57,7 @@ export function richParts(text, key, rules) {
     const top = stack.at(-1);
     if (top && text.startsWith(top.close, pos)) {
       flush();
-      parts.push({ end: true });
+      parts.push({ end: true, marker: top.close });
       stack.pop();
       start = pos += top.close.length;
       continue;
@@ -42,7 +66,7 @@ export function richParts(text, key, rules) {
     if (!rule || stack.length >= 32) { pos++; continue; }
     flush();
     if (rule.open) stack.push(rule);
-    parts.push({ rule });
+    parts.push({ rule, marker: rule.open || rule.token });
     start = pos += (rule.open || rule.token).length;
   }
   flush();

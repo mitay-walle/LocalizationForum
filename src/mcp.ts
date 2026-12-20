@@ -271,7 +271,7 @@ function buildServer(call: Call, login: string, base: string) {
 
   tool(
     'set_rich_text', 'Настроить оформление текста игры',
-    'Заменяет все правила предпросмотра. Правило {open,close,font?,color?,size?,bold?,italic?}, {token,sprite} или {token,break:true}. prefix ограничивает правило началом ключа. Файлы PNG, WOFF2, TTF, OTF по именам из правил. Файлы без правил удаляются.',
+    'Заменяет все правила предпросмотра. Правило {open,close,styleName?,font?,color?,size?,bold?,italic?}, {token,sprite} или {token,break:true}. prefix ограничивает правило началом ключа. Для styleName образец — styleName.sample.png. Файлы PNG, WOFF2, TTF, OTF по именам из правил. Файлы без правил удаляются.',
     { game: z.string(), rules: z.array(z.record(z.unknown())), files: z.array(z.object({ name: z.string(), base64: z.string() })).optional() },
     async ({ game, ...input }) => guard('POST', `${g(game)}/rich-text`, input),
   );

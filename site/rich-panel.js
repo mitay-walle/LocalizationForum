@@ -35,6 +35,7 @@ export function richPanel(editable) {
     <section>
       <h2>${t('gl.examples')}</h2>
       <p class="muted">${t('gl.try')}</p>
+      <input type="search" data-rule-search placeholder="${t('gl.ruleSearch')}" aria-label="${t('gl.ruleSearch')}">
       <div data-examples></div>
       ${editable ? `<div class="actions">
         <button class="btn small" data-add="style">+ ${t('gl.style')}</button>
@@ -48,9 +49,15 @@ export function richPanel(editable) {
       <label>${t('gl.raw')}<textarea rows="3" data-sample></textarea></label>
       <output></output>
       ${editable ? `<div data-fields class="form"></div>
-        <details><summary>${t('gl.files')}</summary>
-          <p data-assets class="muted"></p>
-          <label>PNG · WOFF2 · TTF · OTF<input type="file" multiple accept=".png,.woff2,.ttf,.otf"></label>
+        <details data-fonts><summary>${t('gl.fonts')} <span></span></summary>
+          <label>TTF · WOFF2 · OTF<input type="file" multiple accept=".woff2,.ttf,.otf"></label>
+          <label>${t('gl.fontImage')}<input type="file" multiple accept=".png"></label>
+          <ul></ul>
+        </details>
+        <details data-icons><summary>${t('gl.sprites')} <span></span></summary>
+          <label>PNG<input type="file" multiple accept=".png"></label>
+          <input type="search" placeholder="${t('gl.findIcon')}" aria-label="${t('gl.findIcon')}">
+          <ul></ul>
         </details>
         <details><summary>${t('gl.rulesJson')}</summary>
           <p class="muted">${t('gl.richHelp')}</p>
@@ -69,6 +76,8 @@ export function setupExamples(panel, render, esc) {
   const editor = get('[data-json]');
   const fields = get('[data-fields]');
   const examples = get('[data-examples]');
+  const search = get('[data-rule-search]');
+  search.oninput = () => { draw(); examples.scrollTop = 0; };
   const sample = get('[data-sample]'), key = get('[data-key]'), out = get('output');
   let rules = [], index = 0;
   const example = rule => {
@@ -80,11 +89,13 @@ export function setupExamples(panel, render, esc) {
     out.innerHTML = render(sample.value, key.value, rules);
   }
   function draw() {
-    if (editor) editor.value = JSON.stringify(rules, null, 2);
+    if (editor && document.activeElement !== editor) editor.value = JSON.stringify(rules, null, 2);
+    const query = search.value.toLowerCase().trim();
     examples.innerHTML = rules.map((rule, i) => {
+      if (query && ![rule.prefix, rule.open, rule.token, rule.styleName, rule.font, rule.sprite].some(v => String(v || '').toLowerCase().includes(query))) return '';
       const text = example(rule);
       return `<button class="rich-example" aria-pressed="${index === i}" data-example="${i}">
-        <span><code>${esc(text)}</code><small>${esc(rule.prefix || '*')} · ${esc(rule.sprite || rule.font || t(rule.break ? 'gl.newline' : 'gl.style'))}</small></span>
+        <span><code>${esc(text)}</code><small>${esc(rule.prefix || '*')} · ${esc(rule.sprite || rule.styleName || rule.font || t(rule.break ? 'gl.newline' : 'gl.style'))}</small></span>
         <span>${render(text, rule.prefix || '', rules)}</span></button>`;
     }).join('') || `<p class="muted">${t('gl.noRules')}</p>`;
     preview();
@@ -104,6 +115,7 @@ export function setupExamples(panel, render, esc) {
     fields.innerHTML = `<h3>${t('gl.editRule')}</h3>
       ${input('prefix', t('gl.prefix'))}
       ${rule.open !== undefined ? `<div class="row2">${input('open', t('gl.open'))}${input('close', t('gl.close'))}</div>
+        ${input('styleName', t('gl.styleName'))}
         ${input('font', t('gl.font'), 'placeholder="serif"')}
         <div class="row2">${input('color', t('gl.color'), 'placeholder="#f2d2aa"')}${input('outline', t('gl.outline'), 'placeholder="#24170e"')}</div>
         <div class="row2">${input('size', t('gl.size'), 'type="number" step="0.05" min="0.5" max="3"')}${input('spacing', t('gl.spacing'), 'type="number" step="0.005" min="-0.05" max="0.3"')}</div>
@@ -116,7 +128,7 @@ export function setupExamples(panel, render, esc) {
     const button = e.target.closest('[data-example]');
     if (!button) return;
     select(Number(button.dataset.example));
-    examples.children[index].focus({ preventScroll: true });
+    examples.querySelector(`[data-example="${index}"]`)?.focus({ preventScroll: true });
   };
   sample.oninput = key.oninput = preview;
   if (editor) {
@@ -137,22 +149,61 @@ export function setupExamples(panel, render, esc) {
         if (!Array.isArray(next) || next.length > 512 || next.some(r => !r || typeof (r.open || r.token) !== 'string' ||
           !(r.open || r.token) || (r.open && (typeof r.close !== 'string' || !r.close)))) throw Error();
         rules = next;
-        const raw = editor.value, pos = editor.selectionStart;
         select(Math.min(index, Math.max(0, rules.length - 1)), false);
-        editor.value = raw;
-        editor.setSelectionRange(pos, pos);
       } catch {
         fields.innerHTML = examples.innerHTML = '';
         out.textContent = t('gl.invalidRules');
       }
     };
+    panel.addEventListener('click', event => {
+      const file = event.target.closest('[data-asset]');
+      if (!file) return;
+      const name = file.dataset.asset;
+      const match = rules.findIndex(r => r.styleName === name || r.font === name || r.sprite === name);
+      if (match < 0) return;
+      search.value = name;
+      select(match);
+      examples.scrollTop = 0;
+      key.scrollIntoView({ block: 'center' });
+    });
     get('[data-preset]').onclick = () => { rules = structuredClone(zzRules); select(0); };
     panel.querySelectorAll('[data-add]').forEach(button => button.onclick = () => {
       const defaults = { style: { open: '[b]', close: '[/b]', bold: true }, icon: { token: '[icon]', sprite: 'icon.png' }, break: { token: '[br]', break: true } };
+      search.value = '';
       rules.push(defaults[button.dataset.add]);
       select(rules.length - 1);
       fields.querySelector('[data-field]:not([data-field=prefix])').focus();
     });
   }
-  return saved => { rules = structuredClone(saved || []); select(0); };
+  return saved => { search.value = ''; rules = structuredClone(saved || []); select(0); };
+}
+
+export function renderAssets(panel, config, base, esc, render) {
+  const { assets = {}, rules = [] } = config;
+  const fonts = panel.querySelector('[data-fonts]');
+  const icons = panel.querySelector('[data-icons]');
+  const styles = new Map(), sprites = new Set();
+  for (const rule of rules) {
+    if (rule.sprite) sprites.add(rule.sprite);
+    if (rule.open) {
+      const name = rule.styleName || rule.font;
+      if (name && !styles.has(name)) styles.set(name, rule);
+    }
+  }
+  for (const group of [fonts, icons]) {
+    const list = [...(group === fonts ? styles.keys() : sprites)].sort((a,b) => a.localeCompare(b, undefined, { numeric: true }));
+    group.querySelector('summary span').textContent = '(' + list.length + ')';
+    group.querySelector('ul').innerHTML = list.map(name => {
+      const rule = group === fonts && styles.get(name);
+      const image = rule ? assets[name + '.sample.png'] || assets[rule.font + '.png'] : assets[name];
+      const sample = image ? `<img loading="lazy" src="${esc(base + image)}" alt="${esc(name)}">` : '';
+      const word = rule ? `<span>${render(rule)}</span>` : '';
+      return `<li><button type="button" data-asset="${esc(name)}"><b>${esc(name)}</b>${word}${sample}</button></li>`;
+    }).join('');
+  }
+  const filter = icons.querySelector('input[type=search]');
+  filter.value = '';
+  filter.oninput = () => {
+    for (const item of icons.querySelectorAll('li')) item.hidden = !item.textContent.toLowerCase().includes(filter.value.trim().toLowerCase());
+  };
 }
