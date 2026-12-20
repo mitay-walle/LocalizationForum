@@ -144,10 +144,10 @@ export function setupDrafts(view, context) {
     const start = ta.selectionStart, end = ta.selectionEnd;
     ta.setRangeText(rule.token ?? rule.open + ta.value.slice(start, end) + rule.close, start, end, 'end');
     const caret = rule.open && start === end ? start + rule.open.length : ta.selectionStart;
+    close(box);
     change(ta);
     if (ta.hidden) select(root, caret, caret);
     else { ta.focus(); ta.setSelectionRange(caret, caret); }
-    close(box);
   }
   let popup;
   function dismiss() {
@@ -230,6 +230,19 @@ export function setupDrafts(view, context) {
   window.addEventListener('scroll', dismiss);
   window.addEventListener('hashchange', dismiss);
   view.addEventListener('click', e => {
+    const sprite = e.target.closest('.rich-draft img.rich-icon');
+    if (!sprite || e.shiftKey) return;
+    const root = sprite.closest('.rich-draft');
+    const range = document.createRange();
+    range.setStartAfter(sprite);
+    range.collapse(true);
+    root.focus();
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    remember(root);
+  });
+  view.addEventListener('click', e => {
     const button = e.target.closest('[data-edit],[data-tags],[data-insert]');
     if (!button) return;
     const box = button.closest('.propose');
@@ -249,7 +262,11 @@ export function setupDrafts(view, context) {
     if (button.hasAttribute('data-insert')) return insert(box, rules[button.dataset.insert]);
     close(box);
     const preview = button.dataset.edit !== 'markup';
-    if (button.getAttribute('aria-pressed') === 'true') return;
+    if (button.getAttribute('aria-pressed') === 'true') {
+      if (preview) select(root, ...(ranges.get(root) || [ta.value.length, ta.value.length]));
+      else ta.focus();
+      return;
+    }
     root.dataset.mode = button.dataset.edit;
     const [start,end] = !ta.hidden ? [ta.selectionStart,ta.selectionEnd] : ranges.get(root) || [ta.value.length,ta.value.length];
     ta.hidden = preview;

@@ -1386,7 +1386,11 @@ document.addEventListener('input', (e) => {
         span.dataset.anchor = '';
         span.textContent = '\u200b';
       }
-      if (draft.lastChild?.nodeName === 'BR') draft.append(document.createElement('br'));
+      // Leave a line end for the caret after a final sprite or game line break.
+      if (draft.lastChild?.nodeName === 'BR' || draft.lastChild?.nodeName === 'IMG') {
+        draft.append(document.createElement('br'));
+      }
+      for (const sprite of draft.querySelectorAll('img.rich-icon')) sprite.draggable = false;
     }
   }
   ta.style.height = 'auto';

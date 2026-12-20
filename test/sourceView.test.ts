@@ -74,6 +74,17 @@ it('maps editable text and inline sprites to exact raw selection offsets', () =>
   expect(map.pointAt(12)).toEqual([root,3]);
 });
 
+it('maps the caret after a sprite before the editor line end without exporting it', () => {
+  const sprite = {dataset:{richTip:'0'}};
+  const root = {childNodes:[sprite, {childNodes:[]}]};
+  const rules = [{token:'{701}'}];
+  const map = draftMap(root, rules);
+  expect(map.value).toBe('{701}');
+  expect(map.pointAt(5)).toEqual([root,1]);
+  const text = {nodeType:3, data:'test'};
+  expect(draftMap({childNodes:[sprite, text, {childNodes:[]}]}, rules).value).toBe('{701}test');
+});
+
 it('keeps the caret inside a new inline tag without exporting its editing anchor', () => {
   const text = {nodeType:3, data:'\u200b', parentNode:{hasAttribute: () => true}};
   const root = {childNodes:[{dataset:{richTip:'0', anchor:''}, childNodes:[text]}]};
