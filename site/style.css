@@ -209,6 +209,8 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 
 .variants { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 2px; }
 .variant { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 12px; align-items: start; padding: 8px 0; }
+.variants:has(> .variant + .variant) > .variant { padding-inline-start: 10px; }
+.variant:nth-child(even) { background: color-mix(in srgb, var(--ink) 4%, var(--panel)); }
 .variant + .variant { box-shadow: 0 -1px 0 var(--sep); }
 .vote { color: var(--muted); display: flex; flex-direction: column; align-items: center; padding: 3px 0; border: 0; background: transparent; cursor: pointer; line-height: 1.1; font-variant-numeric: tabular-nums; transition: box-shadow 0.15s; }
 .vote::before { content: '▲'; visibility: hidden; }
@@ -226,7 +228,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .variant-icon[data-act=delete]:is(:hover,:focus-visible) { color: var(--bad); background: var(--bad-soft); }
 
 .draft-toggle, .ov-addlang summary { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; background: var(--field); color: var(--accent); cursor: pointer; }
-.draft-toggle { margin-top: 8px; background: transparent; }
+.draft-toggle { margin: 8px 2px 0 auto; background: transparent; }
 .add-icon { display: block; pointer-events: none; }
 .draft-toggle[aria-expanded=true] .add-icon path:last-child, .ov-addlang[open] .add-icon path:last-child { display: none; }
 .draft-toggle:is(:hover,:focus-visible) { background: var(--accent-soft); }
