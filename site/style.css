@@ -196,7 +196,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .str { padding: 16px 20px; margin-bottom: 14px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 8px 28px; align-items: start; }
 .string-key { cursor: help; font: bold .9rem var(--mono); color: var(--muted); border: 0; padding: 4px 7px; margin: 0; background: transparent; }
 .string-key:hover, .string-key:focus-visible { color: var(--accent); background: var(--accent-soft); }
-.source { margin: 0; font-size: 1.07rem; white-space: pre-wrap; word-break: break-word; }
+.source { color: var(--muted); margin: 0; font-size: 1.07rem; white-space: pre-wrap; word-break: break-word; }
 .context { font-size: 0.87rem; color: var(--muted); white-space: pre-wrap; }
 .str-tr > :first-child { margin-top: 0; }
 @media (max-width: 1000px) { .str { grid-template-columns: minmax(0, 1fr); } }
@@ -210,11 +210,11 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .variants { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 2px; }
 .variant { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 12px; align-items: start; padding: 8px 0; }
 .variant + .variant { box-shadow: 0 -1px 0 var(--sep); }
-.vote { display: flex; flex-direction: column; align-items: center; padding: 3px 0; border: 0; background: transparent; cursor: pointer; line-height: 1.1; font-variant-numeric: tabular-nums; transition: box-shadow 0.15s; }
+.vote { color: var(--muted); display: flex; flex-direction: column; align-items: center; padding: 3px 0; border: 0; background: transparent; cursor: pointer; line-height: 1.1; font-variant-numeric: tabular-nums; transition: box-shadow 0.15s; }
 .vote::before { content: '▲'; visibility: hidden; }
 .vote:enabled:is(:hover,:focus-visible)::before { visibility: visible; }
 .vote:enabled:is(:hover,:focus-visible) { background: var(--accent-soft); }
-.vote.mine { color: var(--accent); box-shadow: inset 0 -2px currentColor; }
+.vote.mine { box-shadow: inset 0 -2px currentColor; }
 .vtext { white-space: pre-wrap; word-break: break-word; }
 .vtext.chosen::before { content: '✓ '; color: var(--accent); font-weight: 700; }
 .vmeta { margin-bottom: 5px; font-size: 0.8rem; color: var(--muted); }
@@ -473,7 +473,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .stage-banner > * { min-width: 0; }
 .stage-banner .seg { flex-wrap: wrap; max-width: 100%; }
 
-.approved .unapprove { margin-top: 8px; display: block; }
+.approved .unapprove { color: var(--muted); margin-top: 8px; display: block; }
 
 /* Сервер недоступен — показываем сохранённую копию (снимок с GitHub Pages) */
 .snapshot-banner { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center; padding: 10px 24px; background: var(--warn-soft); color: var(--warn); box-shadow: var(--shadow-soft); font-size: 0.93rem; text-align: center; }
@@ -539,7 +539,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 }
 .fmap-add .btn { margin-bottom: 4px; }
 
-.source-lang { font: bold .83rem var(--mono); color: var(--accent); margin-right: 5px; }
+.source-lang { font: bold .83rem var(--mono); color: var(--muted); margin-right: 5px; }
 .glossary .form[hidden] { display: none; }
 .glossary details, .glossary form { margin: 18px 0; }
 .glossary summary { cursor: pointer; color: var(--accent); }
@@ -603,7 +603,9 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .text-mode:empty { display: none; }
 .draft-bar [role=group], .text-mode [role=group] { display: inline-flex; flex-wrap: wrap; background: transparent; }
 .text-mode [role=group] button { background: transparent; padding: 5px 8px; color: var(--muted); border: none; cursor: pointer; font-size: .85rem; }
-.text-mode button[aria-pressed=true] { color: var(--accent); box-shadow: inset 0 -2px currentColor; }
+.str .ai { background: var(--field); color: var(--muted); }
+.str :is(.text-mode,.draft-bar) button[aria-pressed=true] { color: var(--muted); box-shadow: inset 0 -2px var(--accent); }
+:root:not([data-contrast]) .source :is([data-rich-tip][style],.rt-token) { opacity: .8; }
 .str :is(.text-mode,.draft-bar,.propose-row) button:is(:hover,:focus-visible) { color: var(--accent); background: var(--accent-soft); }
 .propose-row .tool-icon { background: transparent; }
 .propose-row [data-act=propose] { color: var(--accent); }
