@@ -1000,14 +1000,7 @@ const hideGlossaryTip = setupTooltips(view, el => {
   if (el.hasAttribute('data-string-key')) return row ? `<code>${esc(row.key)}</code><br><small>${esc(row.file)}</small>` : '';
   const target = el.closest('[data-rich-tip]');
   const rule = target && state.game.rich_text.rules[target.dataset.richTip];
-  let info = '';
-  if (rule) {
-    const params = ['color','outline','size','spacing'].filter(k => rule[k] != null)
-      .map(k => t('gl.' + k) + ' ' + esc(rule[k]));
-    if (rule.bold) params.push(t('gl.bold'));
-    if (rule.italic) params.push(t('gl.italic'));
-    info = `<div>${ruleLabel(rule)}<br><small>${params.join(' · ')}</small>${gameImage(rule, state.game.rich_text, state.slug)}</div>`;
-  }
+  const info = rule ? `<div>${ruleLabel(rule)}${gameImage(rule, state.game.rich_text, state.slug)}</div>` : '';
   if (!el.dataset.hit) return info;
   const primary = state.game.source_lang;
   const { code } = selectedSource(row, primary, state.original);
