@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { draftMap, tagMatches } from '../site/draft.js';
+import { clearStyle, draftMap, tagMatches } from '../site/draft.js';
 import { selectedSource, termRanges } from '../site/source-view.js';
 import { richParts, zzRules, sampleId, lineMarker } from '../site/rich.js';
 
@@ -110,4 +110,23 @@ it('supports custom delimiters and manual tag suggestions', () => {
   const rules = [{open:'[b]', close:'[/b]'}, {token:'~', break:true}];
   expect(tagMatches('Hi [b', rules, 'key')).toEqual({start:3, matches:[rules[0]]});
   expect(tagMatches('Hi', rules, 'key', true)).toEqual({start:2, matches:rules});
+});
+
+it('clears only selected styles and retains sprites and breaks', () => {
+  const clean = (v: string, a = 0, b = v.length) => clearStyle(v, a, b, 'strings.1', zzRules);
+  expect(clean('{5*abcd}', 4, 6)).toEqual({ value: '{5*a}bc{5*d}', start: 5, end: 7 });
+  expect(clean('{5*abcd}', 3, 7)).toEqual({ value: 'abcd', start: 0, end: 4 });
+  expect(clean('{5*A{0*B}C}~{200}{1*D}').value).toBe('ABC~{200}D');
+  expect(clean('{5*ab}x{0*cd}', 4, 11).value).toBe('{5*a}bxc{0*d}');
+  expect(clean('{5*unfinished').value).toBe('{5*unfinished');
+  expect(clean('{5*{200}abc}', 4, 9).value).toBe('{200}a{5*bc}');
+});
+
+it('exits styles at the caret without changing surrounding text', () => {
+  const exit = (v: string, a: number) => clearStyle(v, a, a, 'strings.1', zzRules);
+  expect(exit('{5*abcd}', 5)).toEqual({value:'{5*ab}{5*cd}', start:6, end:6});
+  expect(exit('{5*abcd}', 3)).toEqual({value:'{5*abcd}', start:0, end:0});
+  expect(exit('{5*abcd}', 7)).toEqual({value:'{5*abcd}', start:8, end:8});
+  expect(exit('{5*}', 3)).toEqual({value:'', start:0, end:0});
+  expect(exit('{5*a{0*bc}d}', 8).value).toBe('{5*a{0*b}}{5*{0*c}d}');
 });

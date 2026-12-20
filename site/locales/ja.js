@@ -66,6 +66,7 @@ export default {
   'game.noStringsUpload': '<a href="{href}">ゲームの設定</a>で原文ファイルをアップロードしてください。',
   'game.search': 'キー・原文・訳で検索',
   'game.nothing': '見つかりませんでした',
+  'str.clearStyle': '書式をクリア',
   'game.page': 'ページ番号',
   'game.go': '移動',
   'game.prev': '← 前へ',

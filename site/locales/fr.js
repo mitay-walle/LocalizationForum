@@ -66,6 +66,7 @@ export default {
   'game.noStringsUpload': 'Envoyez les fichiers originaux dans les <a href="{href}">réglages du jeu</a>.',
   'game.search': 'Rechercher par clé, original ou traduction',
   'game.nothing': 'Aucun résultat',
+  'str.clearStyle': 'Effacer la mise en forme',
   'game.page': 'Numéro de page',
   'game.go': 'Aller',
   'game.prev': '← Précédent',

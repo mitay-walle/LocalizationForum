@@ -160,6 +160,7 @@ export default {
   'game.noStringsUpload': 'Загрузите оригинальные файлы в <a href="{href}">настройках игры</a>.',
   'game.search': 'Поиск по ключу, оригиналу или переводу',
   'game.nothing': 'Ничего не найдено',
+  'str.clearStyle': 'Очистить форматирование',
   'game.page': 'Номер страницы',
   'game.go': 'Перейти',
   'game.prev': '← Назад',

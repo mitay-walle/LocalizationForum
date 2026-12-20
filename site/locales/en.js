@@ -154,6 +154,7 @@ export default {
   'game.noStringsUpload': 'Upload the original files in the <a href="{href}">game settings</a>.',
   'game.search': 'Search by key, original or translation',
   'game.nothing': 'Nothing found',
+  'str.clearStyle': 'Clear formatting',
   'game.page': 'Page number',
   'game.go': 'Go',
   'game.prev': '← Back',

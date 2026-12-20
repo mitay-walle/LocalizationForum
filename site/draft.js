@@ -8,6 +8,11 @@ export function draftTools() {
       <button type="button" data-edit="preview" aria-pressed="true">${t('gl.sample')}</button>
       <button type="button" data-edit="breaks" aria-pressed="false">${t('gl.onlyBreaks')}</button>
     </div>
+    <button type="button" data-clear-style title="${t('str.clearStyle')}" aria-label="${t('str.clearStyle')}">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 5V3h16v2M12 3 8 19M5 19h6M15 14l6 6m0-6-6 6"/>
+      </svg>
+    </button>
     <button type="button" data-tags aria-expanded="false">${t('gl.insert')} ▾</button>
   </div>
   <div class="tag-list" hidden></div>
@@ -47,6 +52,46 @@ export function draftMap(root, rules) {
     return [p.node, p.offset + Math.max(0, Math.min(p.length, offset - p.pos))];
   }
   return { value, offsetOf, pointAt };
+}
+
+// Split paired styles at the selection boundaries. Sprites and line markers
+// are content and must survive even when the whole field is selected.
+export function clearStyle(value, start, end, key, rules) {
+  const stack = [], spans = [], content = [];
+  let pos = 0;
+  for (const part of richParts(value, key, rules)) {
+    const next = pos + (part.marker ?? part.text).length;
+    if (part.rule?.open) {
+      const span = { from: pos, inner: next, rule: part.rule };
+      stack.push(span);
+      spans.push(span);
+    } else if (part.end) {
+      Object.assign(stack.pop(), { outer: pos, to: next });
+    }
+    if (!part.rule?.open && !part.end) content.push([pos, next]);
+    if (part.marker && pos < start && start < next) {
+      if (start === end) start = end = next;
+      else start = pos;
+    }
+    if (part.marker && pos < end && end < next) end = next;
+    pos = next;
+  }
+  const touched = spans.filter(s => s.from < end && start < s.to);
+  if (!touched.length) return { value, start, end };
+  let before = value.slice(0, start), after = value.slice(end);
+  const plain = content.filter(([from,to]) => from < end && to > start)
+    .map(([from,to]) => value.slice(Math.max(start,from), Math.min(end,to))).join('');
+  for (const s of touched.reverse()) {
+    if (s.from < start) {
+      if (before.length === s.inner) before = before.slice(0, s.from);
+      else before += s.rule.close;
+    }
+    if (s.to > end) {
+      if (after.length === value.length - s.outer) after = value.slice(s.to);
+      else after = s.rule.open + after;
+    }
+  }
+  return { value: before + plain + after, start: before.length, end: before.length + plain.length };
 }
 
 // Paint literal tags without rewriting the editable DOM or moving the caret.
@@ -274,12 +319,43 @@ export function setupDrafts(view, context) {
     selection.addRange(range);
     remember(root);
   });
+  view.addEventListener('mousedown', e => {
+    if (e.target.closest('[data-clear-style]')) e.preventDefault();
+  });
   view.addEventListener('click', e => {
-    const button = e.target.closest('[data-edit],[data-tags],[data-insert]');
+    const button = e.target.closest('[data-edit],[data-tags],[data-insert],[data-clear-style]');
     if (!button) return;
     const box = button.closest('.propose');
     const root = box.querySelector('.rich-draft'), ta = box.querySelector('textarea');
     const { rules, key, option } = context(root);
+    if (button.hasAttribute('data-clear-style')) {
+      close(box);
+      if (ta.hidden) remember(root);
+      const [a,b] = ta.hidden ? ranges.get(root) || [ta.value.length, ta.value.length] : [ta.selectionStart, ta.selectionEnd];
+      const result = clearStyle(ta.value, a, b, key, rules);
+      const { start, end } = result;
+      if (ta.value !== result.value) {
+        ta.value = result.value;
+        change(ta);
+      }
+      if (!ta.hidden) {
+        ta.focus();
+        ta.setSelectionRange(start, end);
+      } else {
+        select(root, start, end);
+        // Keep typed text outside both adjacent style spans in Chromium.
+        if (start === end && root.dataset.mode !== 'breaks' && root.querySelector('[data-rich-tip]')) {
+          const sel = getSelection();
+          const range = sel.getRangeAt(0);
+          const anchor = document.createElement('span');
+          anchor.dataset.anchor = '';
+          anchor.textContent = '\u200b';
+          range.insertNode(anchor);
+          sel.collapse(anchor.firstChild, 1);
+        }
+      }
+      return;
+    }
     if (button.hasAttribute('data-tags')) {
       const list = box.querySelector('.tag-list');
       if (!list.hidden) return close(box);
