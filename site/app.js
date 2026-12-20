@@ -1332,7 +1332,7 @@ async function setStage(next) {
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act=stage]');
-  if (!b || !state || b.classList.contains('on')) return;
+  if (!b || !state || b.dataset.v === state.stage) return;
   const prev = state.stage;
   const next = b.dataset.v;
   try {
