@@ -142,6 +142,9 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 /* страница перевода */
 .view:has(.layout, .rich-layout) { max-width: none; }
 .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; }
+.layout:has(.side[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.tool-icon[aria-expanded=true] { color: var(--accent); background: var(--accent-soft); }
+.file-filter { max-width: 16em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .side { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow: auto; padding: 8px; }
 .side a { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 10px; color: var(--ink); font-size: 0.87rem; }
 .side .fname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -262,10 +265,14 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 
 /* --- настройки интерфейса --- */
 .ui-menu {
-  position: absolute; right: 0; top: calc(100% + 12px); z-index: 20; width: 280px;
+  position: absolute; right: 0; top: calc(100% + 12px); z-index: 20; width: min(22rem, calc(100vw - 32px)); max-height: calc(100dvh - 90px); overflow-y: auto;
   background: var(--panel); box-shadow: var(--shadow-lift); padding: 16px 18px; display: grid; gap: 14px; white-space: normal;
 }
 .ui-menu[hidden] { display: none; }
+.access-options { display: grid; gap: 7px; padding: 10px; margin: 0; min-width: 0; border: 1px solid var(--sep); }
+.access-options legend { font-weight: bold; font-size: .93rem; }
+.access-options label { display: flex; align-items: baseline; gap: 6px; cursor: pointer; font-size: .88rem; }
+.access-options input { accent-color: var(--accent); }
 .ui-menu h3 { margin: 0; font-size: 0.93rem; }
 .seg { display: flex; background: var(--field); }
 .seg button { flex: 1; border: 0; background: none; padding: 0.4em 0; cursor: pointer; font-size: 0.87rem; }
@@ -360,6 +367,14 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .hero-cover { display: block; width: 100%; height: 100%; min-height: 100%; aspect-ratio: 460 / 215; object-fit: cover; background: var(--field); }
 .hero-body { padding: 22px 24px; display: grid; gap: 10px; align-content: start; min-width: 0; }
 .hero-body h1, .hero-body p { margin: 0; overflow-wrap: anywhere; }
+.hero-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.hero-heading .actions, .ov-lang .ov-actions { gap: 4px; }
+.hero-heading .tool-icon, .ov-actions .tool-icon { background: var(--field); }
+.hero-heading .tool-icon:hover, .ov-actions .tool-icon:hover { background: var(--accent-soft); color: var(--accent); }
+.ov-actions [data-ov-remove]:hover { color: var(--bad); background: var(--bad-soft); }
+.ov-details summary, .ov-addlang summary { width: fit-content; color: var(--accent); cursor: pointer; font-size: .87rem; }
+.ov-details[open] summary, .ov-addlang[open] summary { margin-bottom: 8px; }
+.ov-addlang summary { list-style: none; }
 .hero-desc { white-space: pre-line; }
 .ov-langs { margin-bottom: 24px; }
 .ov-lang { display: grid; grid-template-columns: minmax(140px, 1.2fr) minmax(120px, 1fr) auto auto auto; gap: 8px 16px; align-items: center; padding: 10px 0; }
@@ -371,7 +386,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .ov-actions .link { font-size: 1.15rem; padding: 0 4px; }
 .ov-confirm { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--bad-soft); color: var(--bad); padding: 8px 12px; }
 .ov-confirm[hidden] { display: none; }
-.ov-addlang { margin-top: 16px; display: grid; gap: 6px; max-width: 640px; }
+.ov-addlang { margin-top: 12px; max-width: 640px; }
 .ov-credits { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 
 /* --- выбор языков: чипы + добавление --- */
@@ -395,7 +410,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .page-head > * { min-width: 0; }
 .page-head h1 { overflow-wrap: anywhere; }
 .view, .settings, .form { min-width: 0; }
-@media (max-width: 760px) {
+@media (max-width: 1080px) {
   .game-hero { grid-template-columns: minmax(0, 1fr); }
   .ov-lang { grid-template-columns: minmax(0, 1fr) auto; }
   .ov-progress, .ov-actions { grid-column: 1 / -1; }
@@ -539,3 +554,23 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .rich-layout [data-fonts] button { flex-direction: column; align-items: start; }
 .rich-layout [data-fonts] img { max-width: 100%; height: auto; background: #171717; padding: 5px 9px; }
 .rich-layout details label { margin: 10px 0; }
+
+@font-face { font-family: Andika; src: url('./fonts/Andika-Regular.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: Andika; src: url('./fonts/Andika-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+:root[data-andika] body { font-family: Andika, system-ui, sans-serif; }
+:root[data-andika] :is(.source, .vtext, .atext, .rich-draft) [data-rich-tip] { font-family: inherit !important; }
+:root[data-spacing] body { line-height: 1.8; letter-spacing: .045em; word-spacing: .1em; }
+:root[data-spacing] :is(button,input,textarea,select) { letter-spacing: inherit; word-spacing: inherit; }
+:root[data-contrast] {
+  --bg: light-dark(#fff,#000); --panel: var(--bg); --field: light-dark(#eee,#161616);
+  --ink: light-dark(#000,#fff); --muted: light-dark(#222,#eee); --sep: var(--ink);
+  --accent: light-dark(#004128,#82ffce); --accent-ink: var(--bg); --accent-soft: light-dark(#cef6ee,#00322b);
+  --bad: light-dark(#850000,#ffabab); --warn: light-dark(#663400,#ffdc7c); --voting: light-dark(#321286,#d6c9ff);
+  --shadow: 0 0 0 1px var(--ink); --shadow-soft: var(--shadow); --shadow-lift: 0 0 0 2px var(--ink);
+}
+:root[data-contrast] :is(input,textarea,select,button,.rich-draft,.tool-icon) { outline: 1px solid currentColor; outline-offset: -1px; }
+:root[data-contrast] :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+:root[data-contrast] [data-rich-tip][style] { color: var(--accent) !important; text-shadow: none !important; }
+:root[data-contrast] :is(.tabs small,button:disabled) { opacity: 1; }
+:root[data-motion] *, :root[data-motion] *::before, :root[data-motion] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+:root[data-motion] .btn:hover { transform: none; }

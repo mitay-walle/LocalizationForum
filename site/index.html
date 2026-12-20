@@ -12,6 +12,9 @@
     try {
       var ui = JSON.parse(localStorage.getItem('ui') || '{}');
       if (ui.theme === 'light' || ui.theme === 'dark') document.documentElement.dataset.theme = ui.theme;
+      ['contrast','andika','spacing','motion'].forEach(function (key) {
+        if (ui[key]) document.documentElement.setAttribute('data-' + key, '');
+      });
       if (ui.size) document.documentElement.style.setProperty('--base-size', ui.size + 'px');
     } catch (e) {}
     // Язык интерфейса (точно его выберет app.js / i18n.js) — здесь только чтобы «Загрузка…» была на нужном языке

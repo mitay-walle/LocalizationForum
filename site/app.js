@@ -244,6 +244,8 @@ async function loadMe() {
 
 const localeOptions = () => LOCALES.map(([c, n]) => `<option value="${c}" ${c === getLocale() ? 'selected' : ''}>${esc(n)}</option>`).join('');
 
+const accessPrefs = ['contrast','andika','spacing','motion'];
+
 function renderAccount() {
   renderSnapshotBanner();
   account.innerHTML = `
@@ -260,6 +262,9 @@ function renderAccount() {
       </div>
       <h3>${t('ui.textSize')}</h3>
       <div class="range-row"><span class="muted">A</span><input type="range" min="13" max="21" step="1" data-ui="size"><span style="font-size:1.3rem">A</span><b data-ui="size-val"></b></div>
+      <fieldset class="access-options"><legend>${t('ui.access')}</legend>
+        ${accessPrefs.map(k => `<label><input type="checkbox" data-access="${k}"> ${t('ui.' + k)}</label>`).join('')}
+      </fieldset>
       <h3>${t('ui.undo')}</h3>
       <p class="muted" style="margin:0;font-size:.87rem">${t('ui.undoHelp')}</p>
       ${me ? `<a href="#/tokens">${t('ui.tokens')}</a><button class="btn small" data-act="logout">${t('account.logout')}</button>` : ''}
@@ -279,6 +284,7 @@ function applyUi() {
   const root = document.documentElement;
   if (uiPrefs.theme === 'light' || uiPrefs.theme === 'dark') root.dataset.theme = uiPrefs.theme;
   else delete root.dataset.theme;
+  for (const k of accessPrefs) root.toggleAttribute('data-' + k, !!uiPrefs[k]);
   root.style.setProperty('--base-size', (uiPrefs.size || 15) + 'px');
   store.set('ui', JSON.stringify(uiPrefs));
   syncUiMenu();
@@ -286,6 +292,7 @@ function applyUi() {
 function syncUiMenu() {
   const menu = account.querySelector('.ui-menu');
   if (!menu) return;
+  for (const input of menu.querySelectorAll('[data-access]')) input.checked = !!uiPrefs[input.dataset.access];
   menu.querySelectorAll('[data-ui=theme] button').forEach((b) => b.classList.toggle('on', b.dataset.v === (uiPrefs.theme || 'auto')));
   menu.querySelector('[data-ui=size]').value = uiPrefs.size || 15;
   menu.querySelector('[data-ui=size-val]').textContent = (uiPrefs.size || 15) + ' px';
@@ -317,6 +324,10 @@ async function switchLocale(code) {
   await route();
 }
 document.addEventListener('change', (e) => {
+  if (e.target.matches?.('.access-options [data-access]')) {
+    uiPrefs[e.target.dataset.access] = e.target.checked;
+    applyUi();
+  }
   if (e.target.matches?.('select[data-ui=lang]')) switchLocale(e.target.value);
 });
 
@@ -387,6 +398,12 @@ const stageInfo = (id) => {
   return [k, t(`stage.${k}`), t(`stage.${k}.desc`)];
 };
 const stageChip = (id) => { const [k, title, d] = stageInfo(id); return `<span class="stage ${k}" title="${esc(d)}">${esc(title)}</span>`; };
+
+const icon = (label, path, attrs, tag = 'a') =>
+    `<${tag} class="tool-icon" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></${tag}>`;
+const download = 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5';
+const book = 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15';
+const sliders = 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z';
 
 // ---------- страница перевода ----------
 const FILTERS = ['all', 'untranslated', 'voting', 'approved', 'stale'];
@@ -840,15 +857,15 @@ async function renderGame(slug, lang, q) {
     ? `<select data-act="${action}" title="${label}" aria-label="${label}">${codes.map(code =>
       `<option value="${esc(code)}" ${code === selected ? 'selected' : ''}>${esc(langName(code))}</option>`).join('')}</select>`
     : `<span title="${label}">${esc(langName(selected))}</span>`;
-  const icon = (label, path, attrs, tag = 'a') =>
-    `<${tag} class="tool-icon" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></${tag}>`;
-  const download = 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5';
+  const filesOpen = store.get('files-open:' + slug) === '1';
   view.innerHTML = `
     <div class="layout">
-      <aside class="side">${renderSide(files.files, st)}</aside>
+      <aside class="side" id="file-panel" ${filesOpen ? '' : 'hidden'}>${renderSide(files.files, st)}</aside>
       <section>
         <div data-rev-host>
           <div class="stats">
+            ${icon(t('ui.files'), 'M2 5h8l2 2h10v13H2zM2 10h20', `data-files-toggle aria-controls="file-panel" aria-expanded="${filesOpen}"`, 'button')}
+            ${params.file ? `<a class="file-filter" title="${esc(params.file)} · ${t('side.all')}" href="${href(slug, lang, { ...params, file: '', page: 1 })}">${esc(params.file.split('/').pop())} ×</a>` : ''}
             <div class="lang-pair">
               ${language(originals, original, 'original', t('game.original'))}
               <span aria-hidden="true">→</span>
@@ -859,8 +876,8 @@ async function renderGame(slug, lang, q) {
             <div class="tool-links">
               ${!st.approved ? '' : !snapshot.on ? icon(t('game.download'), download, `data-act="download" data-slug="${esc(slug)}" data-lang="${esc(lang)}"`, 'button')
                 : game.repo ? icon(t('game.download'), download, `href="https://github.com/${esc(game.repo)}/releases?q=${encodeURIComponent(lang + '-')}&expanded=true" target="_blank" rel="noopener"`) : ''}
-              ${icon(t('gl.title'), 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15', `href="#/g/${encodeURIComponent(slug)}/glossary"`)}
-              ${canManage ? icon(t('game.settings'), 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z', `href="${settingsHref}"`) : ''}
+              ${icon(t('gl.title'), book, `href="#/g/${encodeURIComponent(slug)}/glossary"`)}
+              ${canManage ? icon(t('game.settings'), sliders, `href="${settingsHref}"`) : ''}
             </div>
           </div>
           <div class="rev-box" hidden></div>
@@ -911,8 +928,11 @@ function renderStageBanner(info, canMod) {
 
 // ---------- ревизии: «Новая ревизия» снимает все утверждения языка (тексты остаются вариантами) ----------
 
-const revisionButton = (slug, lang, count, stage) =>
-  `<button type="button" class="btn small" data-rev-open data-slug="${esc(slug)}" data-lang="${esc(lang)}" data-count="${count}" data-stage="${esc(stage)}">${t('rev.new')}</button>`;
+function revisionButton(slug, lang, count, stage, compact = false) {
+  const attrs = `type="button" data-rev-open data-slug="${esc(slug)}" data-lang="${esc(lang)}" data-count="${count}" data-stage="${esc(stage)}"`;
+  return compact ? icon(t('rev.new'), 'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2', attrs, 'button')
+    : `<button class="btn small" ${attrs}>${t('rev.new')}</button>`;
+}
 
 document.addEventListener('click', async (e) => {
   const open = e.target.closest('[data-rev-open]');
@@ -2575,6 +2595,14 @@ function renderSide(files, st) {
 }
 
 document.addEventListener('click', (e) => {
+  const toggle = e.target.closest('[data-files-toggle]');
+  if (toggle) {
+    const panel = document.getElementById('file-panel');
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute('aria-expanded', String(!panel.hidden));
+    store.set('files-open:' + state.slug, panel.hidden ? null : '1');
+    return;
+  }
   const b = e.target.closest('[data-act=file-sort]');
   if (!b || !state?.files) return;
   const cur = uiPrefs.fileSort || { key: 'name', dir: 'asc' };
@@ -2711,27 +2739,26 @@ async function renderOverview(slug) {
   docTitle(game.title);
   crumbs.innerHTML = `${gamesCrumb()} / ${esc(game.title)}`;
   const gh = game.repo ? `https://github.com/${game.repo}` : null;
-  const linkBtn = (l) => `<a class="btn" href="${esc(l.url)}" target="_blank" rel="noopener nofollow">${esc(l.title || t('link.' + l.kind))} ↗</a>`;
+  const external = 'M14 3h7v7M21 3 10 14M10 5H4v15h15v-6';
+  const repo = 'M7 8v8M17 8c0 5-10 1-10 8M4 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0';
+  const linkBtn = l => icon(l.title || t('link.' + l.kind), external,
+    `href="${esc(l.url)}" target="_blank" rel="noopener nofollow"`);
 
   const rows = game.languages
     .map((l) => {
       const st = stats.find((x) => x.lang === l) || { approved: 0, voting: 0, total: 0 };
       const p = pct(st.approved, st.total);
       return `<div class="ov-lang" data-lang="${esc(l)}" data-rev-host>
-        <span class="ov-name"><a href="${href(slug, l)}"><b>${esc(langName(l))}</b> <span class="muted mono">${esc(l)}</span></a>${
-          canManage
-            ? `<small class="enc-label mono muted" title="${esc(t('enc.output', { enc: game.encodings?.[l] || game.source_encoding || 'utf-8' }))}">${esc(game.encodings?.[l] || game.source_encoding || 'utf-8')}${game.encodings?.[l] ? '' : ` · ${t('enc.asSourceShort')}`}</small>`
-            : ''
-        }</span>
+        <span class="ov-name"><a href="${href(slug, l)}" title="${esc(langName(l))} · ${esc(l)}${canManage ? ' · ' + esc(t('enc.output', { enc: game.encodings?.[l] || game.source_encoding || 'utf-8' })) : ''}"><b>${esc(langName(l))}</b></a></span>
         <span class="ov-progress"><span class="bar"><i style="width:${p}%"></i></span><span class="pct">${p}%</span></span>
         <span class="ov-count muted">${st.approved}/${st.total}${st.voting ? ` <span class="vcount" title="${esc(t('ov.withVariants', { n: st.voting }))}">+${st.voting}</span>` : ''}</span>
         <span class="ov-stage">${stageChip(status?.[l]?.status)}<small class="rev-label">${t('rev.label', { n: status?.[l]?.revision ?? 1 })}</small></span>
         <span class="ov-actions">
           <a class="btn small primary" href="${href(slug, l)}">${t('ov.translate')}</a>
-          ${gh ? `<a class="btn small" href="${esc(gh)}/releases?q=${encodeURIComponent(l + '-')}&expanded=true" target="_blank" rel="noopener" title="${esc(t('ov.downloadTitle', { lang: langName(l) }))}">${t('ov.download')}</a>` : ''}
-          ${canManage && game.repo ? `<a class="btn small" href="#/g/${encodeURIComponent(slug)}/settings?publish=${encodeURIComponent(l)}" title="${esc(t('pub.publishLangTitle', { lang: langName(l) }))}">${t('pub.publishLang')}</a>` : ''}
-          ${moderates?.[l] && !snapshot.on ? revisionButton(slug, l, st.approved + (st.stale ?? 0), status?.[l]?.status || 'open') : ''}
-          ${canManage ? `<button type="button" class="link" data-ov-remove="${esc(l)}" title="${esc(t('lp.remove', { lang: langName(l) }))}">×</button>` : ''}
+          ${gh ? icon(t('ov.downloadTitle', { lang: langName(l) }), download, `href="${esc(gh)}/releases?q=${encodeURIComponent(l + '-')}&expanded=true" target="_blank" rel="noopener"`) : ''}
+          ${canManage && game.repo ? icon(t('pub.publishLangTitle', { lang: langName(l) }), 'M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5', `href="#/g/${encodeURIComponent(slug)}/settings?publish=${encodeURIComponent(l)}"`) : ''}
+          ${moderates?.[l] && !snapshot.on ? revisionButton(slug, l, st.approved + (st.stale ?? 0), status?.[l]?.status || 'open', true) : ''}
+          ${canManage ? icon(t('lp.remove', { lang: langName(l) }), 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7', `type="button" data-ov-remove="${esc(l)}"`, 'button') : ''}
         </span>
         <div class="ov-confirm" hidden></div>
         <div class="rev-box" hidden></div>
@@ -2752,27 +2779,27 @@ async function renderOverview(slug) {
     <section class="panel game-hero">
       ${coverImg(game, 'hero-cover')}
       <div class="hero-body">
-        <h1>${esc(game.title)}</h1>
-        <p class="muted">${t('ov.source', { lang: (game.source_languages || [game.source_lang]).map((l) => esc(langName(l))).join(', ') })} · ${t('home.strings', { n: stats[0]?.total ?? 0 })}</p>
-        ${formatsLine(extFormats, fmtList)}
-        ${game.description ? `<p class="hero-desc">${esc(game.description)}</p>` : ''}
-        <div class="actions">
-          <a class="btn" href="#/g/${encodeURIComponent(slug)}/glossary">${t('gl.title')}</a>
-          ${(game.links || []).map(linkBtn).join('')}
-          ${gh ? `<a class="btn" href="${esc(gh)}" target="_blank" rel="noopener">${t('ov.github')}</a><a class="btn primary" href="${esc(gh)}/releases" target="_blank" rel="noopener">${t('ov.releases')}</a>` : ''}
-          ${canManage ? `<a class="btn" href="#/g/${encodeURIComponent(slug)}/settings">${t('game.settings')}</a>` : ''}
+        <div class="hero-heading">
+          <h1>${esc(game.title)}</h1>
+          <div class="actions">
+            ${icon(t('gl.title'), book, `href="#/g/${encodeURIComponent(slug)}/glossary"`)}
+            ${(game.links || []).map(linkBtn).join('')}
+            ${gh ? icon(t('ov.github'), repo, `href="${esc(gh)}" target="_blank" rel="noopener"`) +
+              icon(t('ov.releases'), download, `href="${esc(gh)}/releases" target="_blank" rel="noopener"`) : ''}
+            ${canManage ? icon(t('game.settings'), sliders, `href="#/g/${encodeURIComponent(slug)}/settings"`) : ''}
+          </div>
         </div>
+        <p class="muted">${(game.source_languages || [game.source_lang]).map(l => esc(langName(l))).join(', ')} · ${t('home.strings', { n: stats[0]?.total ?? 0 })}</p>
+        ${game.description ? `<p class="hero-desc">${esc(game.description)}</p>` : ''}
+        ${extFormats?.length ? `<details class="ov-details"><summary>${t('fmap.title')}</summary>${formatsLine(extFormats, fmtList)}</details>` : ''}
       </div>
     </section>
     <section class="panel ov-langs">
       <h2>${t('ov.languages')}</h2>
       ${rows || `<p class="muted">${t('ov.noLanguages')}</p>`}
-      ${canManage ? `<div class="ov-addlang"><span class="field-label">${t('ov.addLang')}</span>${langAddBox(game.languages, game.source_languages || game.source_lang, 'data-ov-add')}</div>` : ''}
+      ${canManage ? `<details class="ov-addlang"><summary>${t('ov.addLang')}</summary>${langAddBox(game.languages, game.source_languages || game.source_lang, 'data-ov-add')}</details>` : ''}
     </section>
-    <section class="panel">
-      <h2>${t('ov.credits')}</h2>
-      ${creditRows ? `<ul class="ov-credits">${creditRows}</ul>` : `<p class="muted">${t('ov.noCredits')}</p>`}
-    </section>`;
+    ${creditRows ? `<section class="panel"><h2>${t('ov.credits')}</h2><ul class="ov-credits">${creditRows}</ul></section>` : ''}`;
 }
 
 /** Тихая строка «.xml → RimWorld · .gpc → Gunpoint · .png — как есть» на странице игры. */
