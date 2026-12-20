@@ -388,6 +388,12 @@ const FILTERS = ['all', 'untranslated', 'voting', 'approved', 'stale'];
 
 let state = null; // { slug, lang, game, data, params }
 
+function termSprite(slug, entry) {
+  if (!entry.sprite_id) return '';
+  const src = `${API}/games/${encodeURIComponent(slug)}/glossary/sprites/${encodeURIComponent(entry.sprite_id)}`;
+  return `<a class="sprite-link" href="${esc(src)}" target="_blank" rel="noopener"><img class="term-sprite" src="${esc(src)}" loading="lazy" alt="${esc(entry.term)}"></a>`;
+}
+
 async function renderGlossary(slug) {
   const base = `/games/${encodeURIComponent(slug)}`;
   const { game, canManage, ban } = await api(base);
@@ -407,7 +413,11 @@ async function renderGlossary(slug) {
       <label>${esc(langName(game.source_lang))}<input name="term" maxlength="250" required></label>
       <label>${t('gl.lang')}<input name="lang" placeholder="ru" required></label>
       <label>${t('gl.value')}<input name="translation" maxlength="500" required></label>
-      <label>${t('gl.note')}<input name="note" maxlength="1000"></label>
+      <label>${t('gl.sourceDescription')} · ${esc(langName(game.source_lang))}<textarea name="source_description" rows="3" maxlength="2000"></textarea></label>
+      <label>${t('gl.description')}<textarea name="description" rows="3" maxlength="2000"></textarea></label>
+      <label>${t('gl.note')}<textarea name="note" rows="2" maxlength="1000"></textarea></label>
+      <label>${t('gl.sprite')}<input type="file" accept="image/png" data-sprite></label>
+      <label class="check" hidden><input type="checkbox" data-clear-sprite> ${t('gl.clearSprite')}</label>
       <div class="actions"><button class="btn primary">${t('common.save')}</button>
       <button type="button" class="btn" data-cancel>${t('common.cancel')}</button></div>
     </form>
@@ -424,11 +434,13 @@ async function renderGlossary(slug) {
   let entries = [];
   function draw() {
     const q = search.value.toLowerCase().trim();
-    const found = entries.filter((e) => Object.values(e).some((v) => v.toLowerCase().includes(q)));
+    const found = entries.filter((e) => [e.term, e.translation, e.lang, e.source_description, e.description, e.note].some((v) => v?.toLowerCase().includes(q)));
     box.querySelector('[data-count]').textContent = `${found.length} / ${entries.length}`;
     rows.innerHTML = found.map((e) => `<div class="term-row">
-      <b>${esc(e.term)}</b><span><small class="source-lang">${esc(e.lang)}</small> ${esc(e.translation)}
-      ${e.note ? `<br><small class="muted">${esc(e.note)}</small>` : ''}</span>
+      <div lang="${esc(game.source_lang)}">${termSprite(slug, e)}<b>${esc(e.term)}</b>${e.source_description ? `<p>${esc(e.source_description)}</p>` : ''}</div>
+      <div lang="${esc(e.lang)}"><small class="source-lang">${esc(e.lang)}</small> <b>${esc(e.translation)}</b>
+      ${e.description ? `<p>${esc(e.description)}</p>` : ''}
+      ${e.note ? `<details><summary>${t('gl.note')}</summary><small class="muted">${esc(e.note)}</small></details>` : ''}</div>
       ${editable ? `<div class="actions"><button class="link" data-edit>${t('gl.edit')}</button>
         <button class="link" data-delete>${t('orig.delete')}</button></div>` : ''}</div>`).join('');
     rows.onclick = async (event) => {
@@ -457,15 +469,33 @@ async function renderGlossary(slug) {
   }
   const form = box.querySelector('form');
   function edit(item) {
+    form.reset();
     form.hidden = false;
-    for (const key of ['term', 'lang', 'translation', 'note']) form.elements[key].value = item?.[key] ?? '';
+    form.querySelector('[data-clear-sprite]').closest('label').hidden = !item?.sprite_id;
+    for (const key of ['term', 'lang', 'translation', 'source_description', 'description', 'note']) form.elements[key].value = item?.[key] ?? '';
     form.elements.term.readOnly = form.elements.lang.readOnly = !!item;
     form.elements[item ? 'translation' : 'term'].focus();
   }
   search.oninput = draw;
   if (editable) {
     const save = async (items) => {
-      const { saved } = await api(url, { method: 'POST', body: { entries: items } });
+      if (!Array.isArray(items) || !items.length || items.length > 1000) throw new Error(t('gl.format'));
+      // Спрайты могут превысить лимит тела запроса Vercel. Разбиваем по размеру JSON.
+      const batches = [[]];
+      let size = 0;
+      for (const item of items) {
+        const bytes = new Blob([JSON.stringify(item)]).size + 1;
+        if (size + bytes > 3000000 && size) {
+          batches.push([]);
+          size = 0;
+        }
+        batches.at(-1).push(item);
+        size += bytes;
+      }
+      let saved = 0;
+      for (const entries of batches) {
+        saved += (await api(url, { method: 'POST', body: { entries } })).saved;
+      }
       form.hidden = true;
       toast(t('gl.saved', { saved }));
       await load();
@@ -474,9 +504,17 @@ async function renderGlossary(slug) {
     box.querySelector('[data-cancel]').onclick = () => { form.hidden = true; };
     form.onsubmit = async (event) => {
       event.preventDefault();
-      try { await save([Object.fromEntries(new FormData(form))]); } catch (err) { toast(err.message); }
+      try {
+        const entry = Object.fromEntries(new FormData(form));
+        const sprite = form.querySelector('[data-sprite]').files[0];
+        if (sprite) {
+          if (sprite.size > 262144) throw new Error(t('gl.sprite'));
+          entry.sprite_base64 = toBase64(new Uint8Array(await sprite.arrayBuffer()));
+        } else if (form.querySelector('[data-clear-sprite]').checked) entry.sprite_base64 = null;
+        await save([entry]);
+      } catch (err) { toast(err.message); }
     };
-    const file = box.querySelector('input[type=file]');
+    const file = box.querySelector('details input[type=file]');
     const upload = box.querySelector('[data-upload]');
     file.onchange = () => { upload.disabled = !file.files.length; };
     upload.onclick = async () => {
@@ -670,7 +708,12 @@ function renderString(s) {
       <div class="str-head"><span class="mono" title="${esc(s.file)}">${esc(s.key)}</span>${s.context ? `<span class="context">${esc(s.context)}</span>` : ''}</div>
       ${Object.entries(s.sources || { [state.game.source_lang]: s.source }).map(([code, value]) =>
         `<div class="source" lang="${esc(code)}">${state.game.source_languages?.length > 1 ? `<b class="source-lang">${esc(code)}</b> ` : ''}${esc(value)}</div>`).join('')}
-      ${s.glossary?.length ? `<div class="terms">${s.glossary.map((e) => `<span><b>${esc(e.term)}</b> → ${esc(e.translation)} <small>${esc(e.lang)}</small>${e.note ? ' · ' + esc(e.note) : ''}</span>`).join('')}</div>` : ''}
+      ${s.glossary?.length ? `<div class="terms">${s.glossary.map((e) => `<details>
+        <summary>${termSprite(state.slug, e)}<b>${esc(e.term)}</b> → ${esc(e.translation)} <small>${esc(e.lang)}</small></summary>
+        ${e.description ? `<p lang="${esc(e.lang)}">${esc(e.description)}</p>` : ''}
+        ${e.source_description ? `<p lang="${esc(state.game.source_lang)}">${esc(e.source_description)}</p>` : ''}
+        ${e.note ? `<small class="muted">${esc(e.note)}</small>` : ''}
+      </details>`).join('')}</div>` : ''}
     </div>
     <div class="str-tr">
     ${approved}

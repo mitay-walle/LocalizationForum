@@ -1,4 +1,5 @@
 // MCP + OAuth + токены на настоящем Postgres (TEST_DATABASE_URL, база очищается).
+import { PNG } from 'pngjs';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -309,12 +310,27 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect((await invoke('get_game')).data.game.source_languages).toEqual(['en', 'ru']);
     expect((await invoke('add_language', { lang: 'ru' })).isError).toBe(true);
     expect((await invoke('upsert_glossary', { entries: [entry, { ...entry, term: 'Air', translation: 'Воздух' }] })).data.saved).toBe(2);
+    const image = PNG.sync.write(new PNG({ width: 2, height: 2 }));
+    const described = { ...entry, description: 'Побеждает в поединках', source_description: 'Fights in duels', sprite_base64: image.toString('base64') };
+    expect((await invoke('upsert_glossary', { entries: [described] })).data.saved).toBe(1);
+    expect((await invoke('upsert_glossary', { entries: [{ ...entry, sprite_base64: 'abcd' }] })).isError).toBe(true);
+    expect((await invoke('upsert_glossary', { entries: [{ ...entry, description: 'x'.repeat(2001) }] })).isError).toBe(true);
     expect((await invoke('upsert_glossary', { entries: [{ ...entry, note: 'Creature' }] })).data.saved).toBe(1);
     expect((await invoke('list_glossary', { query: 'Фея' }, apiToken)).data.total).toBe(1);
+    const terms = (await invoke('list_glossary', { query: 'поединках' }, apiToken)).data;
+    expect(terms.total).toBe(1);
+    expect((await invoke('list_glossary', { query: 'duels' })).data.total).toBe(1);
+    const path = new URL(terms.entries[0].sprite_url).pathname;
+    const sprite = await req(path);
+    expect(sprite.headers.get('content-type')).toBe('image/png');
+    expect(PNG.sync.read(Buffer.from(await sprite.arrayBuffer())).width).toBe(2);
+    expect((await req(path.replace('/parallel/', '/g/'))).status).toBe(404);
     const result = await read('Сад');
     expect(result.strings[0]).toMatchObject({ sources: { en: 'Fairy Garden', ru: 'Сад фей' }, approved: 'Feengarten',
-      variants: [{ id: vid, votes: 1 }], glossary: [{ ...entry, note: 'Creature' }] });
+      variants: [{ id: vid, votes: 1 }], glossary: [{ ...entry, note: 'Creature', description: described.description, source_description: described.source_description }] });
     expect(await download()).toBe(before);
+    expect((await invoke('upsert_glossary', { entries: [{ ...entry, sprite_base64: null }] })).data.saved).toBe(1);
+    expect((await req(path)).status).toBe(404);
     expect((await invoke('delete_glossary_entry', entry)).data.deleted).toBe(1);
     expect((await invoke('list_glossary')).data.total).toBe(1);
     await invoke('upload_source_files', { files: [file('en.json', { a: 'Garden', b: 'Tiralin', c: 'Spell' }), file('more.json', { b: 'Wood' })] });

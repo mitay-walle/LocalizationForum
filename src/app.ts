@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { PNG } from 'pngjs';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
@@ -946,10 +948,35 @@ app.post('/games/:slug/settings', async (c) => {
   return c.json({ ok: true, format_map: formatMap, reparse });
 });
 
-type Term = { term: string; lang: string; translation: string; note: string };
+type Term = { term: string; lang: string; translation: string; description: string; source_description: string; note: string };
+
+function readSprite(value: string | null | undefined) {
+  if (value == null) return { sprite: null, sprite_id: null };
+  if (typeof value !== 'string' || value.length > 350000) return fail(400, 'Спрайт — PNG до 256 КБ');
+  const bytes = Buffer.from(value, 'base64');
+  if (bytes.length < 33 || bytes.length > 262144 || bytes.readUInt32BE(16) > 512 || bytes.readUInt32BE(20) > 512)
+    return fail(400, 'Нужен PNG до 512 × 512 и 256 КБ');
+  try {
+    const png = PNG.sync.read(bytes);
+    return { sprite: PNG.sync.write(png), sprite_id: randomUUID() };
+  } catch {
+    return fail(400, 'Не удалось прочитать PNG');
+  }
+}
+
+app.get('/games/:slug/glossary/sprites/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return fail(404, 'Спрайт не найден');
+  const [row] = await db()<{ sprite: Buffer }[]>`select t.sprite from glossary t join games g on g.id = t.game_id
+    where t.sprite_id = ${id} and g.slug = ${c.req.param('slug')}`;
+  if (!row) return fail(404, 'Спрайт не найден');
+  return new Response(new Uint8Array(row.sprite), { headers: {
+    'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400, immutable', 'X-Content-Type-Options': 'nosniff',
+  } });
+});
 
 function glossaryRows(gameId: number) {
-  return db()<Term[]>`select term, lang, translation, note from glossary where game_id = ${gameId} order by term, lang`;
+  return db()<Term[]>`select term, lang, translation, description, source_description, note, coalesce(sprite_id::text, '') as sprite_id from glossary where game_id = ${gameId} order by term, lang`;
 }
 
 function matchingTerms(entries: Term[], source: string, languages: string[]) {
@@ -969,7 +996,7 @@ app.get('/games/:slug/glossary', async (c) => {
   const lang = c.req.query('lang');
   const q = c.req.query('q')?.toLowerCase();
   const entries = (await glossaryRows(game.id)).filter((r) => (!lang || r.lang === lang)
-    && (!q || [r.term, r.translation, r.note].some((v) => v.toLowerCase().includes(q))));
+    && (!q || [r.term, r.translation, r.description, r.source_description, r.note].some((v) => v.toLowerCase().includes(q))));
   const offset = Math.max(0, Number(c.req.query('offset')) || 0);
   const limit = Math.min(1000, Math.max(1, Number(c.req.query('limit')) || 1000));
   return c.json({ source_lang: game.source_lang, total: entries.length, entries: entries.slice(offset, offset + limit) });
@@ -977,25 +1004,42 @@ app.get('/games/:slug/glossary', async (c) => {
 
 app.post('/games/:slug/glossary', async (c) => {
   const { game } = await requireManager(c);
-  const { entries } = await body<{ entries: Term[] }>(c);
+  const { entries } = await body<{ entries: (Term & { sprite_base64?: string | null })[] }>(c);
   if (!Array.isArray(entries) || !entries.length || entries.length > 1000) fail(400, 'Передайте от 1 до 1000 терминов');
   const seen = new Set<string>();
-  const rows = entries.map((r) => {
+  // Старые клиенты не присылают описания. Обновляем только переданные поля.
+  const optional = ['description', 'source_description', 'note'] as const;
+  const groups = new Map<string, (Term & ReturnType<typeof readSprite>)[]>();
+  for (const r of entries) {
     if (!r || typeof r.term !== 'string' || typeof r.translation !== 'string' || typeof r.lang !== 'string'
-      || !LANG_RE.test(r.lang) || r.lang === game.source_lang || (r.note != null && typeof r.note !== 'string'))
+      || !LANG_RE.test(r.lang) || r.lang === game.source_lang || optional.some((k) => r[k] !== undefined && typeof r[k] !== 'string'))
       fail(400, 'Нужны термин, язык и перевод');
     const term = r.term.trim(), translation = r.translation.trim(), note = r.note?.trim() ?? '';
     if (!term || !translation || term.length > 250 || translation.length > 500 || note.length > 1000)
       fail(400, 'Проверьте длину термина (1–250), перевода (1–500) и заметки (до 1000)');
+    if (r.description?.length > 2000 || r.source_description?.length > 2000)
+      fail(400, 'Описание на каждом языке может содержать до 2000 символов');
     const key = r.lang + '/' + term;
     if (seen.has(key)) fail(400, `Повтор термина ${key}`);
     seen.add(key);
-    return { game_id: game.id, term, lang: r.lang, translation, note };
+    const mask = [...optional, 'sprite_base64' as const].filter((k) => r[k] !== undefined).join(',');
+    if (!groups.has(mask)) groups.set(mask, []);
+    groups.get(mask)!.push({ ...readSprite(r.sprite_base64), lang: r.lang, term, translation, note, description: r.description?.trim() ?? '', source_description: r.source_description?.trim() ?? '' });
+  }
+  await db().begin(async (sql) => {
+    for (const [mask, group] of groups) {
+      const fields = mask.split(',');
+      const rows = group.map((r) => ({ ...r, game_id: game.id }));
+      await sql`insert into glossary ${sql(rows, 'game_id', 'term', 'lang', 'translation', 'note', 'description', 'source_description', 'sprite', 'sprite_id')}
+        on conflict (game_id, lang, term) do update set translation = excluded.translation,
+          sprite = ${fields.includes('sprite_base64') ? sql`excluded.sprite` : sql`glossary.sprite`},
+          sprite_id = ${fields.includes('sprite_base64') ? sql`excluded.sprite_id` : sql`glossary.sprite_id`},
+          note = ${fields.includes('note') ? sql`excluded.note` : sql`glossary.note`},
+          description = ${fields.includes('description') ? sql`excluded.description` : sql`glossary.description`},
+          source_description = ${fields.includes('source_description') ? sql`excluded.source_description` : sql`glossary.source_description`}`;
+    }
   });
-  const sql = db();
-  await sql`insert into glossary ${sql(rows, 'game_id', 'term', 'lang', 'translation', 'note')}
-    on conflict (game_id, lang, term) do update set translation = excluded.translation, note = excluded.note`;
-  return c.json({ saved: rows.length });
+  return c.json({ saved: entries.length });
 });
 
 app.delete('/games/:slug/glossary', async (c) => {

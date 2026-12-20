@@ -450,7 +450,16 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .glossary .form[hidden] { display: none; }
 .glossary details, .glossary form { margin: 18px 0; }
 .glossary summary { cursor: pointer; color: var(--accent); }
-.term-row { display: grid; grid-template-columns: 1fr 1.5fr auto; align-items: baseline; gap: 12px; padding: 12px 0; border-top: 1px solid var(--sep); overflow-wrap: anywhere; }
+.term-row p, .terms p { margin: 6px 0; color: var(--ink); white-space: pre-line; line-height: 1.45; }
+.term-row small.muted, .terms small.muted { white-space: pre-line; }
+.glossary .term-row details { margin: 6px 0 0; font-size: .9rem; }
+.terms summary { cursor: pointer; }
+.terms details[open] { flex-basis: 100%; }
+.term-row { display: grid; grid-template-columns: 1fr 1fr auto; align-items: baseline; gap: 12px; padding: 12px 0; border-top: 1px solid var(--sep); overflow-wrap: anywhere; }
 @media (max-width: 650px) {
   .term-row { grid-template-columns: 1fr; gap: 6px; }
 }
+
+.glossary label[hidden] { display: none; }
+.term-sprite { width: auto; height: auto; max-width: 120px; max-height: 120px; object-fit: contain; float: left; margin: 0 12px 6px 0; }
+.terms .term-sprite { width: 32px; height: 32px; vertical-align: middle; float: none; margin: 0 6px 0 0; }

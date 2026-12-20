@@ -35,7 +35,7 @@ const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: type
 const failText = (msg: string) => ({ ...text(msg), isError: true });
 
 function buildServer(call: Call, login: string, base: string) {
-  const server = new McpServer({ name: 'localization-forum', version: '1.2.0' }, { instructions: instructions() });
+  const server = new McpServer({ name: 'localization-forum', version: '1.3.0' }, { instructions: instructions() });
   const guard = async (method: string, path: string, body?: unknown) => {
     const r = await call(method, path, body);
     if (r.status >= 400) throw new Error(r.data?.error ? `${r.data.error}${r.data.issues ? ': ' + r.data.issues.map((i: any) => i.message).join('; ') : ''}` : `HTTP ${r.status}`);
@@ -252,18 +252,20 @@ function buildServer(call: Call, login: string, base: string) {
 
   tool(
     'list_glossary', 'Глоссарий игры',
-    'Термины основного оригинала с переводами и примечаниями. Фильтры по языку соответствия и фрагменту любого поля.',
+    'Термины с описаниями на двух языках, примечаниями и ссылками на спрайты. Фильтры по языку соответствия и фрагменту любого поля.',
     { game: z.string(), lang: z.string().optional(), query: z.string().optional(), limit: z.number().int().min(1).max(500).default(100), offset: z.number().int().nonnegative().default(0) },
     async ({ game, lang, query, limit, offset }) => {
       const qs = new URLSearchParams({ lang: lang ?? '', q: query ?? '', limit: String(limit), offset: String(offset) });
-      return guard('GET', `${g(game)}/glossary?${qs}`);
+      const result = await guard('GET', `${g(game)}/glossary?${qs}`);
+      for (const entry of result.entries) if (entry.sprite_id) entry.sprite_url = `${base}${g(game)}/glossary/sprites/${entry.sprite_id}`;
+      return result;
     }, true,
   );
 
   tool(
     'upsert_glossary', 'Добавить или исправить термины',
-    'Управляющий игрой. term — термин основного оригинала, lang — код языка соответствия, translation — текст, note — примечание. Запись с той же парой term и lang заменяется целиком.',
-    { game: z.string(), entries: z.array(z.object({ term: z.string().min(1), lang: z.string(), translation: z.string().min(1), note: z.string().optional() })).min(1).max(1000) },
+    'Управляющий игрой. term — термин основного оригинала, lang — код языка соответствия, translation — перевод, source_description — пояснение на основном языке, description — на языке перевода, note — служебная заметка. Пропущенные описания и заметки сохраняются, пустая строка их очищает. sprite_base64 — PNG в base64 до 512 × 512 и 256 КБ. null удаляет картинку, пропуск сохраняет.',
+    { game: z.string(), entries: z.array(z.object({ term: z.string().min(1), lang: z.string(), translation: z.string().min(1), description: z.string().max(2000).optional(), source_description: z.string().max(2000).optional(), sprite_base64: z.string().nullable().optional(), note: z.string().optional() })).min(1).max(1000) },
     async ({ game, entries }) => guard('POST', `${g(game)}/glossary`, { entries }),
   );
 
