@@ -250,7 +250,6 @@ function renderAccount() {
     ${me
       ? `${me.avatar_url ? `<img class="avatar" src="${esc(me.avatar_url)}&s=52" alt="">` : ''}<span>${esc(me.login)}</span>`
       : snapshot.on ? '' : `<button class="btn small primary" data-act="login">${t('account.login')}</button>`}
-    <select class="ui-lang" data-ui="lang" title="${esc(t('ui.language'))}" aria-label="${esc(t('ui.language'))}">${localeOptions()}</select>
     <button class="icon-btn" data-act="ui-menu" title="${esc(t('ui.settings'))}" aria-label="${esc(t('ui.settings'))}">⚙</button>
     <div class="ui-menu" hidden>
       <h3>${t('ui.language')}</h3>
@@ -1111,7 +1110,10 @@ function renderString(s) {
     <div class="str-tr">
     ${approved}
     ${variants ? `<ul class="variants">${variants}</ul>` : ''}
-    ${limitHint && !mod ? `<p class="muted limit-hint">${limitHint}</p>` : canPropose || mod ? `<div class="propose">
+    ${limitHint && !mod ? `<p class="muted limit-hint">${limitHint}</p>` : canPropose || mod ? `
+    <button class="draft-toggle" type="button" aria-expanded="false" aria-controls="draft-${s.id}"
+      title="${esc(t('str.placeholder'))}" aria-label="${esc(t('str.placeholder'))}">+</button>
+    <div class="propose" id="draft-${s.id}" hidden>
       <div class="draft-tools">${tags.length && me ? draftTools() : ''}</div>
       <textarea rows="2" placeholder="${esc(me ? t('str.placeholder') : t('str.loginToPropose'))}" data-act="draft" data-id="${s.id}" ${me ? (tags.length ? 'hidden' : '') : 'disabled'}></textarea>
       <div class="propose-row" hidden>
@@ -1200,6 +1202,7 @@ document.addEventListener('click', async (e) => {
           await refreshById(sid);
           const t2 = document.querySelector(`[data-string="${sid}"] textarea`);
           if (t2) {
+            t2.closest('[data-string]').querySelector('.draft-toggle')?.click();
             t2.value = text;
             t2.dispatchEvent(new Event('input', { bubbles: true }));
           }
@@ -1253,6 +1256,17 @@ async function refreshCard(card) {
   card.outerHTML = renderString(fresh);
 }
 
+view.addEventListener('click', e => {
+  const button = e.target.closest('.draft-toggle');
+  if (!button) return;
+  if (!me) return login();
+  const box = document.getElementById(button.getAttribute('aria-controls'));
+  box.hidden = !box.hidden;
+  button.textContent = box.hidden ? '+' : '−';
+  button.setAttribute('aria-expanded', String(!box.hidden));
+  if (!box.hidden) box.querySelector('.rich-draft:not([hidden]), textarea:not([hidden])').focus();
+});
+
 setupDrafts(view, root => {
   const row = state.data.strings.find(s => s.id == root.closest('[data-string]').dataset.string);
   const config = state.game.rich_text;
@@ -1294,6 +1308,7 @@ document.addEventListener('input', (e) => {
   }
   ta.style.height = 'auto';
   ta.style.height = ta.scrollHeight + 2 + 'px';
+  card.querySelector('.draft-toggle').classList.toggle('has-draft', !!ta.value.trim());
   card.querySelector('.propose-row').hidden = !ta.value.trim();
   clearTimeout(checkTimer);
   if (!ta.value.trim()) return showIssues(card, []);

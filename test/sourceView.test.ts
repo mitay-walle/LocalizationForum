@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { draftMap } from '../site/draft.js';
+import { draftMap, tagMatches } from '../site/draft.js';
 import { selectedSource, termRanges } from '../site/source-view.js';
 import { richParts, zzRules, sampleId, lineMarker } from '../site/rich.js';
 
@@ -82,4 +82,21 @@ it('keeps the caret inside a new inline tag without exporting its editing anchor
   text.data += 'Z';
   expect(draftMap(root,rules).value).toBe('{5*Z}');
   expect(draftMap(root,rules).offsetOf(text,2)).toBe(4);
+});
+
+it('completes tags from the active game context at the caret', () => {
+  const find = (input:string, key='strings.1') => tagMatches(input, zzRules, key);
+  expect(find('Hi {20').start).toBe(3);
+  expect(find('Hi {20').matches).toHaveLength(10);
+  expect(find('{5').matches[0]).toMatchObject({styleName:'FNT003'});
+  expect(find('{5','dialogue.1').matches[0]).toMatchObject({styleName:'FNT000'});
+  expect(find('{fnt003').matches).toHaveLength(1);
+  expect(find('{FSP000-2').matches[0]).toMatchObject({token:'{202}'});
+  for (const text of ['hello','~','{202}','{5*Hello}', '{unknown']) expect(find(text).matches).toEqual([]);
+});
+
+it('supports custom delimiters and manual tag suggestions', () => {
+  const rules = [{open:'[b]', close:'[/b]'}, {token:'~', break:true}];
+  expect(tagMatches('Hi [b', rules, 'key')).toEqual({start:3, matches:[rules[0]]});
+  expect(tagMatches('Hi', rules, 'key', true)).toEqual({start:2, matches:rules});
 });

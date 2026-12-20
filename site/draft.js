@@ -49,6 +49,52 @@ export function draftMap(root, rules) {
   return { value, offsetOf, pointAt };
 }
 
+// Use the game's literal delimiters. A name after the delimiter can also
+// locate a font or sprite when the translator doesn't know its numeric ID.
+export function tagMatches(before, rules, key, manual = false) {
+  const active = rules.filter(r => key.startsWith(r.prefix || ''));
+  const triggers = new Set(active.map(r => (r.open || r.token)[0]));
+  let start = -1;
+  for (const char of triggers) {
+    if (!/[\p{L}\p{N}\s]/u.test(char)) start = Math.max(start, before.lastIndexOf(char));
+  }
+  if (start >= 0) {
+    const prefix = before.slice(start);
+    const name = prefix.slice(1).toLowerCase();
+    const matches = active.filter(r => {
+      const tag = r.open || r.token;
+      if (tag[0] !== prefix[0] || tag.length === 1 || r.token === prefix) return false;
+      return tag.startsWith(prefix) || (/^[a-z][\w.-]*$/i.test(name) &&
+        [r.styleName, r.font, r.sprite].some(v => v?.toLowerCase().includes(name)));
+    });
+    if (matches.length) return { start, matches };
+  }
+  return { start: before.length, matches: manual ? active : [] };
+}
+
+function caretRect(field) {
+  const rect = field.getBoundingClientRect();
+  if (field.isContentEditable) {
+    const sel = getSelection();
+    const caret = sel.rangeCount && sel.getRangeAt(0).getBoundingClientRect();
+    return caret?.height ? caret : rect;
+  }
+  // Textareas expose a selection offset but no caret rectangle.
+  const mirror = document.createElement('div'), cursor = document.createElement('span');
+  const css = getComputedStyle(field);
+  mirror.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;box-sizing:border-box;';
+  for (const k of ['font','lineHeight','padding','whiteSpace','overflowWrap','letterSpacing','direction','tabSize']) mirror.style[k] = css[k];
+  mirror.style.left = rect.left - field.scrollLeft + 'px';
+  mirror.style.top = rect.top - field.scrollTop + 'px';
+  mirror.style.width = field.clientWidth + 'px';
+  cursor.textContent = '\u200b';
+  mirror.append(field.value.slice(0,field.selectionStart), cursor, field.value.slice(field.selectionStart));
+  document.body.append(mirror);
+  const caret = cursor.getBoundingClientRect();
+  mirror.remove();
+  return caret;
+}
+
 export function setupDrafts(view, context) {
   const ranges = new WeakMap();
   function remember(root) {
@@ -85,12 +131,15 @@ export function setupDrafts(view, context) {
     event.fromEditor = fromEditor;
     ta.dispatchEvent(event);
   }
-  function insert(box, rule) {
+  function insert(box, rule, completion) {
     const ta = box.querySelector('textarea'), root = box.querySelector('.rich-draft');
     if (ta.hidden) {
       remember(root);
       const [a,b] = ranges.get(root) || [ta.value.length, ta.value.length];
       ta.setSelectionRange(a,b);
+    }
+    if (completion) {
+      ta.setRangeText('', completion.start, completion.end, 'end');
     }
     const start = ta.selectionStart, end = ta.selectionEnd;
     ta.setRangeText(rule.token ?? rule.open + ta.value.slice(start, end) + rule.close, start, end, 'end');
@@ -100,6 +149,86 @@ export function setupDrafts(view, context) {
     else { ta.focus(); ta.setSelectionRange(caret, caret); }
     close(box);
   }
+  let popup;
+  function dismiss() {
+    if (!popup) return;
+    popup.field.removeAttribute('aria-activedescendant');
+    popup.field.removeAttribute('aria-controls');
+    popup.list.remove();
+    popup = null;
+  }
+  function highlight(index) {
+    const { field, list } = popup;
+    list.children[popup.index]?.setAttribute('aria-selected', 'false');
+    popup.index = (index + list.children.length) % list.children.length;
+    const item = list.children[popup.index];
+    item.setAttribute('aria-selected', 'true');
+    field.setAttribute('aria-activedescendant', item.id);
+    if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
+    else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;
+  }
+  function accept(index) {
+    const current = popup;
+    dismiss();
+    insert(current.box, current.matches[index], current);
+  }
+  function suggest(field, manual = false) {
+    dismiss();
+    const box = field.closest('.propose'), root = box?.querySelector('.rich-draft');
+    if (!root || field !== document.activeElement) return;
+    const ta = box.querySelector('textarea');
+    const { rules, key, option } = context(root);
+    if (field === root) remember(root);
+    const [from,end] = field === root ? ranges.get(root) || [] : [ta.selectionStart, ta.selectionEnd];
+    if (from == null || from !== end) return;
+    const { start, matches } = tagMatches(ta.value.slice(0,end), rules, key, manual);
+    if (!matches.length) return;
+    close(box);
+    const rect = caretRect(field);
+    const list = document.createElement('div');
+    list.className = 'tag-list completions';
+    list.id = 'tag-suggestions';
+    list.role = 'listbox';
+    list.setAttribute('aria-label', t('gl.insert'));
+    list.innerHTML = matches.map((r,i) =>
+      `<button type="button" tabindex="-1" role="option" id="tag-choice-${i}" data-choice="${i}">${option(r)}</button>`).join('');
+    list.onmousedown = e => e.preventDefault();
+    list.onclick = e => {
+      const item = e.target.closest('[data-choice]');
+      if (item) accept(Number(item.dataset.choice));
+    };
+    box.append(list);
+    const below = innerHeight - rect.bottom;
+    const above = below < Math.min(list.offsetHeight + 12, 280) && rect.top > below;
+    list.style.maxHeight = Math.min(340, Math.max(60, (above ? rect.top : below) - 14)) + 'px';
+    list.style.top = (above ? rect.top - list.offsetHeight - 5 : rect.bottom + 5) + 'px';
+    list.style.left = Math.max(6, Math.min(rect.left, innerWidth - list.offsetWidth - 8)) + 'px';
+    field.setAttribute('aria-controls', list.id);
+    popup = { field, box, list, matches, start, end };
+    highlight(0);
+  }
+  view.addEventListener('keydown', e => {
+    if (e.isComposing || !e.target.matches('.rich-draft, textarea[data-act=draft]')) return;
+    if (e.ctrlKey && e.code === 'Space' && e.target.closest('.propose').querySelector('.rich-draft')) {
+      e.preventDefault();
+      suggest(e.target, true);
+      return;
+    }
+    if (!popup || popup.field !== e.target) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return dismiss();
+    if (['ArrowDown','ArrowUp','Tab','Enter','Escape'].includes(e.key)) {
+      e.preventDefault();
+      if (e.key === 'Escape') dismiss();
+      else if (e.key === 'Tab' || e.key === 'Enter') accept(popup.index);
+      else highlight(popup.index + (e.key === 'ArrowDown' ? 1 : -1));
+    } else dismiss();
+  });
+  document.addEventListener('pointerdown', e => { if (popup && !popup.list.contains(e.target)) dismiss(); });
+  view.addEventListener('focusout', e => { if (popup?.field === e.target) dismiss(); });
+  window.addEventListener('resize', dismiss);
+  window.addEventListener('scroll', dismiss);
+  window.addEventListener('hashchange', dismiss);
   view.addEventListener('click', e => {
     const button = e.target.closest('[data-edit],[data-tags],[data-insert]');
     if (!button) return;
@@ -166,5 +295,12 @@ export function setupDrafts(view, context) {
     const ta = root.closest('.propose').querySelector('textarea');
     ta.value = draftMap(root, context(root).rules).value;
     change(ta, true);
+  });
+  view.addEventListener('input', e => {
+    if (e.isComposing || !e.inputType || !e.target.matches('.rich-draft, textarea[data-act=draft]')) return;
+    suggest(e.target);
+  });
+  view.addEventListener('compositionend', e => {
+    if (e.target.matches('.rich-draft, textarea[data-act=draft]')) suggest(e.target);
   });
 }

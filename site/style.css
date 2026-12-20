@@ -210,9 +210,11 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .variant-icon:hover { background: var(--accent-soft); }
 .variant-icon[data-act=delete]:hover { color: var(--bad); background: var(--bad-soft); }
 
-.propose { margin-top: 14px; padding: 10px; border: 1px solid var(--sep); background: var(--field); }
+.draft-toggle { display: grid; place-items: center; width: 36px; height: 34px; margin-top: 8px; padding: 0; border: 0; background: var(--field); color: var(--accent); font-size: 1.35rem; cursor: pointer; }
+.draft-toggle:is(:hover, [aria-expanded=true], .has-draft) { background: var(--accent-soft); }
+.draft-toggle.has-draft { box-shadow: inset 0 -2px var(--accent); }
+.propose { margin-top: 4px; padding: 10px; border: 1px solid var(--sep); background: var(--field); }
 .propose:focus-within { border-color: var(--accent); }
-.str-tr > .propose:first-child { margin-top: 0; }
 .propose textarea, .rich-draft { min-height: 64px; background: var(--panel); padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .propose textarea { resize: vertical; vertical-align: top; }
 .rich-draft:focus { outline: none; }
@@ -223,6 +225,10 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .tag-list { max-height: min(390px,45vh); overflow-y: auto; margin-bottom: 10px; background: var(--panel); }
 .tag-list button { width: 100%; display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr); gap: 6px; align-items: center; text-align: left; padding: 8px; background: transparent; color: var(--ink); border: 0; border-bottom: 1px solid var(--sep); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
 .tag-list button:hover, .tag-list button:focus { background: var(--accent-soft); outline-offset: -2px; }
+.completions { position: fixed; z-index: 1100; width: min(440px, calc(100vw - 16px)); max-height: 340px; margin: 0; box-shadow: var(--shadow-lift); border: 1px solid var(--sep); overscroll-behavior: contain; }
+.completions button { font-size: .88rem; padding: 5px 10px; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr); }
+.completions button[aria-selected=true] { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+.completions button img.game-sample { height: 44px; }
 .tag-list img { max-height: 54px; }
 .tag-list img, .rich-example img.game-sample { width: 100%; object-fit: contain; height: 68px; }
 .font-rows .rich-example { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr); padding: 10px; }
@@ -330,12 +336,6 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .stage-banner .seg button { flex: none; padding: 0.35em 0.9em; font-size: 0.82rem; white-space: nowrap; }
 .lang-row .stage { justify-self: end; }
 .vote[disabled] { opacity: 0.5; cursor: default; }
-
-/* Язык интерфейса в шапке: компактный, без обводки, как остальные поля */
-.account select.ui-lang { width: auto; max-width: 9.5em; padding: 0.25em 0.5em; font-size: 0.87rem; background: var(--field); cursor: pointer; }
-@media (max-width: 760px) {
-  .account select.ui-lang { max-width: 7.5em; }
-}
 
 /* Бан и лимиты */
 .stage-banner.ban { background: var(--bad-soft); color: var(--bad); box-shadow: var(--shadow-soft), inset 4px 0 0 var(--bad); }
