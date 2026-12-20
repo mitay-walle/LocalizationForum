@@ -921,25 +921,47 @@ async function renderGame(slug, lang, q) {
 
 function renderPager(slug, lang, params, pages) {
   const page = params.page;
-  function link(key, target, symbol) {
-    const title = esc(t('game.' + key));
-    const attrs = `title="${title}" aria-label="${title}"`;
-    return target < 1 || target > pages || target === page
+  const url = target => href(slug, lang, { ...params, page: target });
+  const arrow = (target, key, symbol) => {
+    const label = esc(t(key));
+    const attrs = `title="${label}" aria-label="${label}"`;
+    return target < 1 || target > pages
       ? `<button type="button" disabled ${attrs}>${symbol}</button>`
-      : `<a href="${href(slug, lang, { ...params, page: target })}" ${attrs}>${symbol}</a>`;
+      : `<a href="${url(target)}" ${attrs}>${symbol}</a>`;
+  };
+  const links = [];
+  const start = Math.max(1, Math.min(page - 2, pages - 4));
+  const first = start <= 3 ? 1 : start;
+  const last = start + 4 >= pages - 2 ? pages : start + 4;
+  if (first > 1) links.push(`<a href="${url(1)}">1</a><span aria-hidden="true">…</span>`);
+  for (let n = first; n <= last; n++) {
+    links.push(n === page
+      ? `<strong aria-current="page">${n}</strong>`
+      : `<a href="${url(n)}">${n}</a>`);
   }
+  if (last < pages) links.push(`<span aria-hidden="true">…</span><a href="${url(pages)}">${pages}</a>`);
   return `<form class="pager">
-    <div>${link('first', 1, '«')}${pages > 5 ? link('back5', page-5, '−5') : ''}${link('prev', page-1, '‹')}</div>
-    <div><input aria-label="${t('game.page')}" type="number" inputmode="numeric" name="page" min="1" max="${pages}" value="${page}" required>
-      <span>/ ${pages}</span>${icon(t('game.go'), 'M20 5v10H4m6-6-6 6 6 6', 'type="submit"', 'button')}</div>
-    <div>${link('next', page+1, '›')}${pages > 5 ? link('next5', page+5, '+5') : ''}${link('last', pages, '»')}</div>
+    <nav aria-label="${esc(t('game.page'))}">${arrow(page - 1, 'game.prev', '‹')}${links.join('')}${arrow(page + 1, 'game.next', '›')}</nav>
+    <div><input aria-label="${esc(t('game.page'))}" type="text" inputmode="numeric" name="page" pattern="[0-9]+" data-pages="${pages}" placeholder="1–${pages}" required>
+      <button type="submit">${t('game.go')}</button></div>
   </form>`;
 }
+
+view.addEventListener('input', event => {
+  if (event.target.matches('.pager input')) event.target.setCustomValidity('');
+});
 
 view.addEventListener('submit', event => {
   if (!event.target.matches('.pager')) return;
   event.preventDefault();
-  const page = event.target.elements.page.valueAsNumber;
+  const field = event.target.elements.page;
+  const page = Number(field.value);
+  const pages = Number(field.dataset.pages);
+  if (!Number.isInteger(page) || page < 1 || page > pages) {
+    field.setCustomValidity(t('game.page') + ' (1–' + pages + ')');
+    field.reportValidity();
+    return;
+  }
   location.hash = href(state.slug, state.lang, { ...state.params, page });
 });
 
@@ -1435,8 +1457,10 @@ document.addEventListener('input', (e) => {
 });
 
 window.addEventListener('hashchange', () => {
+  const fromPager = document.activeElement?.closest('.pager');
   const focusSearch = document.activeElement?.matches?.('input[data-act="search"]');
   route().then(() => {
+    if (fromPager) window.scrollTo(0, 0);
     if (focusSearch) {
       const s = document.querySelector('input[data-act="search"]');
       s?.focus();

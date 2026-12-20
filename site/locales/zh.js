@@ -66,6 +66,8 @@ export default {
   'game.noStringsUpload': '请在<a href="{href}">游戏设置</a>中上传原始文件。',
   'game.search': '按键名、原文或译文搜索',
   'game.nothing': '未找到结果',
+  'game.page': '页码',
+  'game.go': '跳转',
   'game.prev': '← 上一页',
   'game.next': '下一页 →',
 
