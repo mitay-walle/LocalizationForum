@@ -29,7 +29,7 @@ export interface PublishResult {
   url: string;
 }
 
-async function gh(token: string, method: string, path: string, body?: unknown, raw?: { contentType: string; data: Uint8Array; base?: string }) {
+export async function gh(token: string, method: string, path: string, body?: unknown, raw?: { contentType: string; data: Uint8Array; base?: string }) {
   const res = await fetch((raw?.base ?? GH) + path, {
     method,
     headers: {
@@ -51,7 +51,7 @@ async function gh(token: string, method: string, path: string, body?: unknown, r
   return { status: res.status, data };
 }
 
-function ghError(what: string, r: { status: number; data: any }): never {
+export function ghError(what: string, r: { status: number; data: any }): never {
   const detail = r.data?.errors?.map((e: any) => e.message || e.code).join('; ');
   throw new Error(`${what}: GitHub ответил ${r.status} ${r.data?.message ?? ''}${detail ? ' (' + detail + ')' : ''}`);
 }

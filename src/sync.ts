@@ -416,10 +416,10 @@ export const targetEncoding = (game: Pick<Game, 'encodings'>, lang: string, orig
   game.encodings?.[lang] || originalEncoding || 'utf-8';
 
 /** Собрать файлы перевода в родном формате игры (с кодировкой, в которой их записать). Формат — у каждого файла свой. */
-export async function exportLanguage(game: Game, lang: string, onlyFile?: string): Promise<{ files: OutFile[]; translated: number; total: number }> {
+export async function exportLanguage(game: Game, lang: string, onlyFile?: string | string[]): Promise<{ files: OutFile[]; translated: number; total: number }> {
   const fmt = formatCache();
   const src = await db()<{ path: string; content: string; encoding: string; format: string | null; data: Buffer | null }[]>`
-    select path, content, encoding, format, data from source_files where game_id = ${game.id} ${onlyFile ? db()`and path = ${onlyFile}` : db()``}`;
+    select path, content, encoding, format, data from source_files where game_id = ${game.id} ${onlyFile ? db()`and path = any(${[onlyFile].flat()})` : db()``}`;
   const byPath = new Map(src.map((r) => [r.path, r]));
   // кодировки игры могли не прийти в объекте game — тогда читаем из БД
   const [gameRow] = await db()<{ encodings: Record<string, string>; format: string; format_map: Record<string, string> }[]>`
@@ -437,7 +437,7 @@ export async function exportLanguage(game: Game, lang: string, onlyFile?: string
     from strings s
     left join approved a on a.string_id = s.id and a.lang = ${lang}
     where s.game_id = ${game.id} and not s.removed
-    ${onlyFile ? db()`and s.file = ${onlyFile}` : db()``}
+    ${onlyFile ? db()`and s.file = any(${[onlyFile].flat()})` : db()``}
     order by s.file, s.position`;
 
   const byFile = new Map<string, (typeof rows)[number][]>();

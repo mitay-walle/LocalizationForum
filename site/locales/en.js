@@ -188,6 +188,13 @@ export default {
   'str.approveText': 'Approve this text',
   'str.mode': 'Text view',
   'str.markup': 'Markup',
+  'str.linkLine': 'Copy line link',
+  'str.linkVariant': 'Copy variant link',
+  'str.linkMissing': 'This line or variant is no longer available',
+  'pr.open': 'Create PR',
+  'pr.none': 'No approved changes since import',
+  'pr.hint': 'After GitHub authorization the forum will create a branch in your fork and open a draft PR. A fork will be created if needed. Review the changes below.',
+  'pr.limit': 'Up to 30 files per request.',
   'str.keyTip': 'String key and file',
   'str.copySource': 'insert original',
 

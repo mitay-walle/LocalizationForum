@@ -337,13 +337,23 @@ app.get('/games/:slug/strings', async (c) => {
   const file = c.req.query('file') || null;
   const filter = c.req.query('filter') ?? 'all';
   const q = (c.req.query('q') ?? '').trim();
-  const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1);
+  let page = Math.max(1, Number(c.req.query('page') ?? 1) || 1);
+  const target = Number(c.req.query('line'));
+  if (!file && !q && filter === 'all' && Number.isSafeInteger(target) && target > 0) {
+    const [rank] = await db()<{ n: number }[]>`
+      select count(*)::int as n from strings s join strings t on t.game_id = s.game_id
+      where t.id = ${target} and t.game_id = ${g.id} and not t.removed and not s.removed
+        and (s.file, s.position, s.id) < (t.file, t.position, t.id)`;
+    page = Math.floor(rank.n / PAGE) + 1;
+  }
   const sql = db();
   const user = await currentUser(c);
 
   const cond = {
     all: sql`true`,
     untranslated: sql`a.string_id is null`,
+    wip: sql`exists (select 1 from variants v where v.string_id = s.id and v.lang = ${lang}
+      and v.author_id is null and not v.ai and v.text is distinct from a.text)`,
     voting: sql`a.string_id is null and exists (select 1 from variants v where v.string_id = s.id and v.lang = ${lang})`,
     approved: sql`a.string_id is not null and a.source_hash = s.source_hash`,
     stale: sql`a.string_id is not null and a.source_hash <> s.source_hash`,
@@ -369,7 +379,7 @@ app.get('/games/:slug/strings', async (c) => {
       and ${cond!}
       and (${q} = '' or s.key ilike ${like} or s.source ilike ${like} or a.text ilike ${like}
         or exists (select from string_sources r where r.string_id = s.id and r.source_hash = s.source_hash and r.text ilike ${like}))
-    order by s.file, s.position
+    order by s.file, s.position, s.id
     limit ${PAGE} offset ${(page - 1) * PAGE}`;
 
   type Variant = { id: number; string_id: number; text: string; author: string | null; votes: number; mine: boolean; ai: boolean; created_at: string };
@@ -412,10 +422,26 @@ app.get('/games/:slug/strings', async (c) => {
 app.get('/games/:slug/export', async (c) => {
   const g = await gameBySlug(c.req.param('slug'));
   const lang = checkLang(g, c.req.query('lang'));
-  const ex = await exportLanguage(g, lang, c.req.query('file'));
+  let paths: string[] | undefined;
+  let next: number | null = null;
+  if (c.req.query('cursor') !== undefined) {
+    const cursor = Number(c.req.query('cursor'));
+    if (!Number.isSafeInteger(cursor) || cursor < 0) fail(400, 'cursor');
+    const sizes = await db()<{ path: string; size: number }[]>`
+      select path, coalesce(octet_length(data), octet_length(content), 0) as size
+      from source_files where game_id = ${g.id} order by path offset ${cursor}`;
+    paths = [];
+    let bytes = 0;
+    for (const row of sizes) {
+      if (paths.length && bytes + row.size > 1400000) { next = cursor + paths.length; break; }
+      paths.push(row.path);
+      bytes += row.size + row.path.length + 100;
+    }
+  }
+  const ex = await exportLanguage(g, lang, paths ?? c.req.query('file'));
   // ?binary=1 — готовые байты файлов (base64) в нужной кодировке, с BOM: для zip и выгрузки в репо игры
   if (c.req.query('binary') === '1')
-    return c.json({ ...ex, format: g.format, format_map: g.format_map, lang, files: ex.files.map((f) => ({ path: f.path, encoding: f.encoding, data: Buffer.from(outBytes(f, encodeText)).toString('base64') })) });
+    return c.json({ ...ex, ...(paths ? { next } : {}), format: g.format, format_map: g.format_map, lang, files: ex.files.map((f) => ({ path: f.path, encoding: f.encoding, data: Buffer.from(outBytes(f, encodeText)).toString('base64') })) });
   // без binary: текст файлов; файлы «как есть» (картинки и т. п.) — байтами в data (base64)
   return c.json({
     format: g.format, format_map: g.format_map, lang, ...ex,
@@ -1623,13 +1649,20 @@ app.post('/formats/:slug', async (c) => {
 
 // ---------- «Опубликовать в GitHub» ----------
 
+app.get('/games/:slug/pr-preview', async c => {
+  const { game } = await requireManager(c);
+  const { prPreview } = await import('./rimworld-pr.js');
+  c.header('Cache-Control', 'no-store');
+  return c.json(await prPreview(game));
+});
+
 const VERSION_RE = /^[0-9A-Za-z][0-9A-Za-z._-]{0,39}$/;
 const jwtKey = () => new TextEncoder().encode(env('JWT_SECRET'));
 
 /** Начать публикацию: вернуть ссылку на GitHub, где пользователь разрешит запись в публичные репо (один раз, токен не хранится). */
 app.post('/games/:slug/publish/start', async (c) => {
   const { user, game } = await requireManager(c);
-  const b = await body<{ version?: string; return?: string; langs?: string[] }>(c);
+  const b = await body<{ version?: string; return?: string; langs?: string[]; prDigest?: string; selected?: number[] }>(c);
   const version = String(b.version ?? '').trim();
   if (version && !VERSION_RE.test(version)) fail(400, 'Версия: латиница, цифры, точки и дефисы, например 1.0 или 1.6.2');
   // Публикуются только выбранные языки — папки остальных в репо не меняются
@@ -1637,10 +1670,17 @@ app.post('/games/:slug/publish/start', async (c) => {
   if (!langs.length) fail(400, 'Выберите хотя бы один язык для публикации');
   const unknown = langs.filter((l) => !game.languages.includes(l));
   if (unknown.length) fail(400, `Языков ${unknown.join(', ')} нет в игре`);
-  if (!game.repo) fail(400, 'Сначала укажите репозиторий (owner/name) и сохраните настройки');
+  const pr = b.prDigest;
+  const selected = b.selected;
+  if (pr && (!Array.isArray(selected) || !selected.length || selected.length > 30 ||
+    new Set(selected).size !== selected.length || selected.some(i => !Number.isSafeInteger(i) || i < 0)))
+    fail(400, 'Выберите от 1 до 30 файлов');
+  if (pr !== undefined && (game.slug !== 'rimworld' || typeof pr !== 'string' || !/^[a-f0-9]{64}$/.test(pr)
+      || langs.length !== 1 || langs[0] !== 'ru')) fail(400, 'Проверьте предпросмотр PR');
+  if (!pr && !game.repo) fail(400, 'Сначала укажите репозиторий (owner/name) и сохраните настройки');
   const ret = b.return ?? '';
   if (!allowedReturn(ret, c.req.url)) fail(400, 'Недопустимый адрес возврата');
-  const state = await new SignJWT({ typ: 'publish', gid: game.id, uid: user.id, ver: version, langs, ret })
+  const state = await new SignJWT({ typ: 'publish', pr, selected: pr ? selected : undefined, gid: game.id, uid: user.id, ver: version, langs, ret })
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('15m')
     .sign(jwtKey());
@@ -1652,7 +1692,7 @@ app.post('/games/:slug/publish/start', async (c) => {
   return c.json({ url: url.toString() });
 });
 
-type PublishState = { gid: number; uid: number; ver: string; langs?: string[]; ret: string };
+type PublishState = { pr?: string; selected?: number[]; gid: number; uid: number; ver: string; langs?: string[]; ret: string };
 
 async function readPublishState(state: string): Promise<PublishState | null> {
   try {
@@ -1685,6 +1725,12 @@ async function handlePublishCallback(c: Context, st: PublishState) {
   const tok = (await tokenRes.json().catch(() => ({}))) as { access_token?: string; error_description?: string };
   if (!tok.access_token) return back({ error: `GitHub: ${tok.error_description ?? 'не удалось получить доступ'}` });
   try {
+    if (st.pr) {
+      const { prPreview, createDraft } = await import('./rimworld-pr.js');
+      const preview = await prPreview(g);
+      if (preview.digest !== st.pr) throw new Error('Перевод изменился. Откройте предпросмотр заново.');
+      return c.redirect(await createDraft(tok.access_token, u.login, preview.changes.filter((_, i) => st.selected?.includes(i))));
+    }
     const site = new URL(st.ret);
     const { publishGame } = await import('./publish.js'); // модуль публикации (zip, GitHub API) грузим только когда нужен
     const langs = (st.langs ?? g.languages).filter((l) => g.languages.includes(l));

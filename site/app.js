@@ -183,6 +183,7 @@ async function snapshotStrings(slug, lang, q) {
   const keep = {
     all: () => true,
     untranslated: (s) => s.approved_text == null,
+    wip: s => s.variants.some(v => !v.author && !v.ai && v.text !== s.approved_text),
     voting: (s) => s.approved_text == null && s.variants.length > 0,
     approved: (s) => s.approved_text != null && !s.stale,
     stale: (s) => s.approved_text != null && !!s.stale,
@@ -192,7 +193,8 @@ async function snapshotStrings(slug, lang, q) {
       (!needle || [s.key, s.source, s.approved_text].some((x) => x && String(x).toLowerCase().includes(needle))),
   );
   const pageSize = first.pageSize;
-  const page = Math.max(1, Number(q.get('page')) || 1);
+  const index = found.findIndex(s => s.id === Number(q.get('line')));
+  const page = index < 0 ? Math.max(1, Number(q.get('page')) || 1) : 1 + Math.floor(index / pageSize);
   return { ...first, page, total: found.length, canModerate: false, strings: found.slice((page - 1) * pageSize, page * pageSize) };
 }
 
@@ -902,6 +904,8 @@ async function renderGame(slug, lang, q) {
   }
   const params = { file: q.get('file') || '', filter: q.get('filter') || 'all', q: q.get('q') || '', page: Number(q.get('page') || 1) };
   const qs = new URLSearchParams({ lang, filter: params.filter, page: String(params.page) });
+  const line = Number(q.get('line'));
+  if (Number.isSafeInteger(line) && line > 0) qs.set('line', String(line));
   if (params.file) qs.set('file', params.file);
   if (params.q) qs.set('q', params.q);
   const [files, data] = await Promise.all([
@@ -918,6 +922,7 @@ async function renderGame(slug, lang, q) {
   const originals = game.source_languages || [game.source_lang];
   const preferred = store.get('source:' + slug);
   const original = originals.includes(preferred) ? preferred : game.source_lang;
+  params.page = data.page;
   state = { slug, lang, game, original, modes: new Map(), data, params, files: files.files, stage, can, ban, canManage };
   for (const row of data.strings) {
     state.modes.set(row.id, store.get('text-mode:' + slug + ':' + row.id) || 'preview');
@@ -963,7 +968,7 @@ async function renderGame(slug, lang, q) {
         ${ban ? renderBanBanner(ban) : ''}
         ${!st.total ? `<div class="empty">${t('game.noStrings')}${canManage ? ' ' + t('game.noStringsUpload', { href: settingsHref }) : ''}</div>` : ''}
         <div class="toolbar">
-          <nav class="tabs">${FILTERS.map((id) => `<a href="${href(slug, lang, { ...params, filter: id, page: 1 })}" class="${params.filter === id ? 'on' : counts[id] === 0 ? 'zero' : ''}">${t('filter.' + id)} <small>${counts[id]}</small></a>`).join('')}</nav>
+          <nav class="tabs">${slug === 'rimworld' ? `<a href="${href(slug, lang, { filter: 'wip' })}" class="${params.filter === 'wip' ? 'on' : ''}">WIP</a>` : ''}${FILTERS.map((id) => `<a href="${href(slug, lang, { ...params, filter: id, page: 1 })}" class="${params.filter === id ? 'on' : counts[id] === 0 ? 'zero' : ''}">${t('filter.' + id)} <small>${counts[id]}</small></a>`).join('')}</nav>
           <input class="search" type="search" placeholder="${esc(t('game.search'))}" value="${esc(params.q)}" data-act="search">
         </div>
         ${data.strings.length ? data.strings.map(renderString).join('') : `<div class="empty">${t('game.nothing')}</div>`}
@@ -971,6 +976,18 @@ async function renderGame(slug, lang, q) {
       </section>
     </div>`;
   for (const card of view.querySelectorAll('[data-string]')) restoreTranslation(card);
+  if (qs.has('line')) {
+    const card = view.querySelector(`[data-string="${line}"]`);
+    const variant = Number(q.get('variant'));
+    const item = card?.querySelector(`[data-share-variant="${variant}"]`);
+    if (!card || (variant && !item)) toast(t('str.linkMissing'));
+    const target = item || card;
+    if (target) {
+      target.scrollIntoView({ block: 'center' });
+      target.classList.add('link-focus');
+      setTimeout(() => target.classList.remove('link-focus'), 3000);
+    }
+  }
   drafts.bind(view.querySelector('.pager input'), ['page', slug, lang, params.file, params.q, params.filter, params.page]);
 }
 
@@ -1224,16 +1241,21 @@ function renderString(s) {
       ? ` · <a class="link" href="#/g/${encodeURIComponent(state.slug)}/settings?ban=${encodeURIComponent(author)}" title="${esc(t('str.banTitle', { name: author }))}">${t('str.ban')}</a>`
       : '';
   // Утверждённый вариант уже показан блоком «утверждено» — в списке его не дублируем
+  const share = variant => {
+    const url = new URL(href(state.slug, state.lang, { line: String(s.id), variant: variant ? String(variant) : null }), location.href);
+    return icon(t(variant ? 'str.linkVariant' : 'str.linkLine'), 'M10 14l4-4M7 11l-2 2a4 4 0 0 0 6 6l2-2M11 7l2-2a4 4 0 0 1 6 6l-2 2',
+      `type="button" data-copy="${esc(url.href)}"`, 'button');
+  };
   const chosenVariant = s.stale ? null : s.variants.find((v) => v.id === s.approved_variant);
   const approved = s.approved_text != null
-    ? `<div class="approved ${s.stale ? 'stale' : ''}">${s.stale ? `<span class="badge">${t('str.sourceChanged')}</span>` : ''}<div class="atext" tabindex="0">${format(s.approved_text)}</div><span class="meta">${t('str.approved')}${s.approved_by ? ` · ${esc(s.approved_by)}` : ''}${chosenVariant ? ` · ${t('str.author', { name: esc(chosenVariant.author || t('str.anon')) })}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}` : ''}</span>${mod ? `<button class="btn small unapprove" data-act="unapprove" data-id="${s.id}">${t('str.unapprove')}</button>` : ''}</div>`
+    ? `<div data-share-variant="${chosenVariant?.id || ''}" class="approved ${s.stale ? 'stale' : ''}">${s.stale ? `<span class="badge">${t('str.sourceChanged')}</span>` : ''}<div class="atext" tabindex="0">${format(s.approved_text)}</div><span class="meta">${chosenVariant ? share(chosenVariant.id) : ''}${t('str.approved')}${s.approved_by ? ` · ${esc(s.approved_by)}` : ''}${chosenVariant ? ` · ${t('str.author', { name: esc(chosenVariant.author || t('str.anon')) })}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}` : ''}</span>${mod ? `<button class="btn small unapprove" data-act="unapprove" data-id="${s.id}">${t('str.unapprove')}</button>` : ''}</div>`
     : '';
   const variants = s.variants
     .filter((v) => v !== chosenVariant)
     .map((v) => {
       const canDelete = me && state.stage !== 'done' && ((v.author === me.login && canPropose) || mod);
-      return `<li class="variant">
-        <div><header class="vmeta">${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${banLink(v.author)}</header>
+      return `<li class="variant" data-share-variant="${v.id}">
+        <div><header class="vmeta">${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${banLink(v.author)}${share(v.id)}</header>
           <div class="vtext" tabindex="0">${format(v.text)}</div></div>
         <div class="vactions">
           <button class="vote ${v.mine ? 'mine' : ''}" data-act="vote" data-id="${v.id}" data-mine="${v.mine ? 1 : 0}" title="${esc(voteTitle(v))}" ${canVote ? '' : 'disabled'}><span>${v.votes}</span></button>
@@ -1246,7 +1268,7 @@ function renderString(s) {
   return `<article class="str" data-string="${s.id}">
     <div class="str-src">
       <div class="text-mode">
-        <button class="string-key" type="button" aria-label="${t('str.keyTip')}" data-string-key>#</button>
+        <button class="string-key" type="button" aria-label="${t('str.keyTip')}" data-string-key>#</button>${share()}
         ${tags.length ? `<div role="group" aria-label="${t('str.mode')}">
       <button type="button" data-mode="markup" aria-pressed="${mode === 'markup'}">${t('str.markup')}</button>
       <button type="button" data-mode="preview" aria-pressed="${mode === 'preview'}">${t('gl.sample')}</button>
@@ -2485,9 +2507,17 @@ document.addEventListener('click', async (e) => {
       el.disabled = true;
       const { slug, lang } = el.dataset;
       // binary=1: файлы уже в нужной кодировке (с BOM, если он есть) — в архив кладём ровно эти байты
-      const r = await api(`/games/${encodeURIComponent(slug)}/export?lang=${encodeURIComponent(lang)}&binary=1`);
+      const endpoint = `/games/${encodeURIComponent(slug)}/export?lang=${encodeURIComponent(lang)}&binary=1`;
+      const r = await api(endpoint + (slug === 'rimworld' ? '&cursor=0' : ''));
+      while (r.next != null) {
+        const part = await api(endpoint + '&cursor=' + r.next);
+        r.files.push(...part.files);
+        r.translated += part.translated;
+        r.total += part.total;
+        r.next = part.next;
+      }
       if (!r.files.length) return toast(t('dl.none'));
-      const url = URL.createObjectURL(makeZip(r.files.map((f) => ({ path: `${lang}/${f.path}`, bytes: Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)) }))));
+      const url = URL.createObjectURL(makeZip(r.files.map((f) => ({ path: slug === 'rimworld' ? f.path : `${lang}/${f.path}`, bytes: Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)) }))));
       const a = Object.assign(document.createElement('a'), { href: url, download: `${slug}-${lang}.zip` });
       document.body.append(a);
       a.click();
@@ -2959,6 +2989,7 @@ async function renderOverview(slug) {
         </a>
         <span class="ov-actions">
           ${gh ? icon(t('ov.downloadTitle', { lang: langName(l) }), releaseTag, `href="${esc(gh)}/releases?q=${encodeURIComponent(l + '-')}&expanded=true" target="_blank" rel="noopener"`) : ''}
+          ${canManage && !snapshot.on && slug === 'rimworld' && l === 'ru' ? icon(t('pr.open'), 'M6 8v12M4 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M18 17V9q0-4-4-4h-3m3-3-3 3 3 3', 'type="button" data-pr', 'button') : ''}
           ${canManage && game.repo ? icon(t('pub.publishLangTitle', { lang: langName(l) }), publish, `href="#/g/${encodeURIComponent(slug)}/settings?publish=${encodeURIComponent(l)}"`) : ''}
           ${moderates?.[l] && !snapshot.on ? revisionButton(slug, l, st.approved + (st.stale ?? 0), status?.[l]?.status || 'open') : ''}
           ${canManage ? icon(t('ov.hideLanguage', { lang: langName(l) }), hideLanguage, `type="button" data-ov-remove="${esc(l)}"`, 'button') : ''}
@@ -3039,6 +3070,34 @@ async function overviewAddLang(box, code) {
 
 // Убрать язык: подтверждение прямо в строке (с числом утверждённых строк и вариантов)
 document.addEventListener('click', async (e) => {
+  const pr = e.target.closest('[data-pr]');
+  if (pr && overview?.slug === 'rimworld') {
+    pr.disabled = true;
+    try {
+      const { changes, digest } = await api('/games/rimworld/pr-preview');
+      if (!changes.length) return toast(t('pr.none'));
+      const box = document.createElement('dialog');
+      box.className = 'pr-preview';
+      box.innerHTML = `<h2>Ludeon/RimWorld-ru</h2><p>${t('pr.hint')}</p>
+        ${changes.map((f, i) => `<details><summary><input type="checkbox" data-pr-file="${i}" ${i < 30 ? 'checked' : ''}> ${esc(f.path)} · ${f.edits.length}</summary>
+          ${f.edits.map(edit => `<p><code>${esc(edit.key)}</code><br><del>${esc(edit.before)}</del><br><ins>${esc(edit.after)}</ins></p>`).join('')}</details>`).join('')}
+        <form method="dialog"><button class="btn">${t('common.cancel')}</button>
+          ${changes.length > 30 ? t('pr.limit') : ''}<button class="btn primary" type="button" data-submit-pr>${t('pr.open')}</button></form>`;
+      box.addEventListener('close', () => box.remove());
+      box.querySelector('[data-submit-pr]')?.addEventListener('click', async event => {
+        event.target.disabled = true;
+        try {
+          const result = await api('/games/rimworld/publish/start', { method: 'POST',
+            body: { prDigest: digest, selected: [...box.querySelectorAll('[data-pr-file]:checked')].map(e => Number(e.dataset.prFile)), langs: ['ru'], return: location.origin + location.pathname } });
+          location.href = result.url;
+        } catch (error) { box.close(); toast(error.message); }
+      });
+      document.body.append(box);
+      box.showModal();
+    } catch (error) { toast(error.message); }
+    finally { pr.disabled = false; }
+    return;
+  }
   const rm = e.target.closest('[data-ov-remove]');
   if (rm && overview) {
     const l = rm.dataset.ovRemove;

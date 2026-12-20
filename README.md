@@ -94,3 +94,9 @@
 ---
 
 Для разработчиков: архитектура, развёртывание, локальный запуск и API — [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Материалы для участников
+
+- [История изменений](CHANGELOG.md)
+- [Работа с форумом через MCP](.agents/skills/localization-forum/SKILL.md)
+- [Импорт RimWorld и подготовка PR](.agents/skills/localization-forum-rimworld/SKILL.md)

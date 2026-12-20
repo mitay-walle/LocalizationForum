@@ -685,3 +685,21 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
   .game-settings .enc-row label { grid-template-columns: 1fr auto; }
   .game-settings .enc-row select { grid-column: 1 / -1; }
 }
+
+.str [data-copy] { width: 1.7rem; height: 1.7rem; padding: .25rem; vertical-align: middle; }
+.str [data-copy] svg { width: 1rem; height: 1rem; }
+.str.link-focus, .str .link-focus { outline: 2px solid #78cfaa99; outline-offset: -2px; box-shadow: inset 0 0 0 100vmax #78cfaa13; }
+@media (prefers-reduced-motion: no-preference) {
+  .link-focus { animation: linked-line 3s ease-out forwards; }
+  @keyframes linked-line {
+    65% { outline-color: #78cfaa99; }
+    100% { outline-color: transparent; box-shadow: inset 0 0 0 100vmax transparent; }
+  }
+}
+
+.pr-preview { background: #1c211f; color: #ebf1ef; border: 1px solid #618375; width: min(52rem, 92vw); max-height: 85vh; overflow-wrap: anywhere; }
+.pr-preview::backdrop { background: #000a; }
+.pr-preview summary { cursor: pointer; padding: .5rem; }
+.pr-preview del { color: #ffabab; }
+.pr-preview ins { color: #93e8c1; }
+.pr-preview form { display:flex; gap: .5rem; justify-content: flex-end; margin-top: 1rem; }

@@ -327,4 +327,35 @@ describe.skipIf(!url)('api', async () => {
     await call('POST', '/games/gp/source', { token: erin, body: { files: [{ path: 'Scripts/B.gpc', content: 'Me:\r\nYes.\r\n0' }], paths: ['Scripts/B.gpc'] } });
     expect((await call('GET', '/games/gp/export?lang=ru')).json.files).toEqual([{ path: 'Scripts/B.gpc', content: 'Me:\r\nYes.\r\n0', encoding: 'utf-8' }]);
   });
+  it('resolves a stable line on page two and previews only approved changes to the RU template', async () => {
+    const path = 'Core/Keyed/Alerts.xml';
+    const raw = '<LanguageData>' + Array.from({ length: 51 }, (_, n) =>
+      `<!-- EN: Alert ${n} --><A${n}>Сигнал ${n}</A${n}>`).join('') + '</LanguageData>';
+    const slug = 'rimworld';
+    const imported = await call('POST', '/admin/import', { sync: true, body: { game: { ...game, slug, format_map: { '.xml': 'rimworld' } },
+      files: [{ path, content: raw + '<!--LF-RimWorld:ru-->' }] } });
+    expect(imported.json).toMatchObject({ added: 51, errors: [], raw: 0 });
+    const root = '/games/' + slug;
+    const upload = (mode: string, value: string) => call('POST', root + '/translation', { token: boss,
+      body: { mode, lang: 'ru', files: [{ path, content: value }], overwrite: true } });
+    expect((await upload('baseline', raw)).json.imported).toBe(51);
+    expect((await upload('wip', '<LanguageData><A50>Вариант</A50></LanguageData>')).json.proposed).toBe(1);
+    const wip = (await call('GET', root + '/strings?lang=ru&filter=wip')).json;
+    expect(wip.total).toBe(1);
+    const linked = (await call('GET', root + '/strings?lang=ru&line=' + wip.strings[0].id)).json;
+    expect(linked.page).toBe(2);
+    expect(linked.strings[0].source).toBe('Alert 50');
+    const zip = (await call('GET', root + '/export?lang=ru&binary=1&cursor=0')).json;
+    expect(zip.next).toBeNull();
+    expect(Buffer.from(zip.files[0].data, 'base64').toString()).toBe(raw);
+    const preview = () => call('GET', root + '/pr-preview', { token: boss });
+    expect((await preview()).json.changes).toEqual([]);
+    expect((await call('GET', root + '/pr-preview', { token: alice })).status).toBe(403);
+    await upload('baseline', raw.replace('Сигнал 50', 'Поправка'));
+    const [change] = (await preview()).json.changes;
+    expect(change.edits).toEqual([{ key: 'A50', before: 'Сигнал 50', after: 'Поправка' }]);
+    const { patchUpstream } = await import('../src/rimworld-pr.js');
+    expect(patchUpstream(raw, change)).toBe(raw.replace('Сигнал 50', 'Поправка'));
+    expect(() => patchUpstream(raw.replace('Сигнал 50', 'Уже изменено'), change)).toThrow('Конфликт');
+  });
 });

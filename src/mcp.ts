@@ -74,7 +74,7 @@ function buildServer(call: Call, login: string, base: string) {
     {
       game: z.string().describe('slug игры'),
       lang: z.string().describe('код языка перевода, например ru'),
-      filter: z.enum(['all', 'untranslated', 'voting', 'approved', 'stale']).default('untranslated'),
+      filter: z.enum(['all', 'untranslated', 'voting', 'approved', 'stale', 'wip']).default('untranslated'),
       query: z.string().optional().describe('поиск по ключу, оригиналу или переводу'),
       file: z.string().optional().describe('только строки из этого файла'),
       page: z.number().int().min(1).default(1),
