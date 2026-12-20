@@ -361,6 +361,15 @@ async function route() {
 const gamesCrumb = () => `<a href="#/">${t('nav.games')}</a>`;
 
 // ---------- главная ----------
+function displayLanguage(code) {
+  try {
+    const locale = getLocale();
+    const name = new Intl.DisplayNames([locale], { type: 'language', fallback: 'none' }).of(code);
+    if (name) return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
+  } catch { /* Custom language code or an older browser. */ }
+  return langName(code);
+}
+
 async function renderHome() {
   crumbs.innerHTML = '';
   docTitle();
@@ -370,24 +379,33 @@ async function renderHome() {
     view.innerHTML = head + `<div class="empty">${t('home.empty')}${me ? ' ' + t('home.emptyAdd') : ''}</div>`;
     return;
   }
-  view.innerHTML = head + `<div class="games">${games
-    .map(
-      (g) => `
-      <section class="card game-card">
-        ${coverImg(g)}
+  view.innerHTML = head + `<div class="games">${games.map(g => {
+    const stages = new Set(g.languages.map(l => g.status?.[l] || 'open'));
+    const gh = g.repo && 'https://github.com/' + esc(g.repo);
+    const formats = usedFormats(g);
+    return `<section class="card game-card">
+      ${coverImg(g)}
+      <div class="hero-heading">
         <h2><a class="card-link" href="#/g/${encodeURIComponent(g.slug)}">${esc(g.title)}</a></h2>
-        ${g.description ? `<p class="card-desc">${esc(g.description)}</p>` : ''}
-        <div class="muted">${t('home.strings', { n: g.total })}${usedFormats(g) ? ` · ${esc(usedFormats(g))}` : ''}${g.repo ? ` · <a href="https://github.com/${esc(g.repo)}" target="_blank" rel="noopener">${esc(g.repo)}</a>` : ''}</div>
-        <div class="langs">${g.languages
-          .map((l) => {
-            const p = pct(g.approved[l] || 0, g.total);
-            return `<a class="lang-row" href="${href(g.slug, l)}"><b>${esc(l)}</b><span class="bar"><i style="width:${p}%"></i></span><span class="pct">${p}%</span>${stageChip(g.status?.[l])}</a>`;
-          })
-          .join('')}</div>
-        ${g.repo ? `<div style="margin-top:10px"><a href="https://github.com/${esc(g.repo)}/releases" target="_blank" rel="noopener">${t('home.releases')}</a></div>` : ''}
-      </section>`,
-    )
-    .join('')}</div>`;
+        ${gh ? `<div class="actions">
+          ${icon(t('ov.github'), repo, `href="${gh}" target="_blank" rel="noopener"`)}
+          ${icon(t('ov.releases'), releaseTag, `href="${gh}/releases" target="_blank" rel="noopener"`)}
+        </div>` : ''}
+      </div>
+      ${g.description ? `<p class="card-desc">${esc(g.description)}</p>` : ''}
+      <div class="card-meta">
+        <span class="muted" title="${esc(formats)}">${t('home.strings', { n: g.total })}</span>
+        ${stages.size === 1 ? stageChip([...stages][0]) : ''}
+      </div>
+      <div class="langs">${g.languages.map(l => {
+        const p = pct(g.approved[l] || 0, g.total);
+        return `<a class="lang-row" href="${href(g.slug, l)}" title="${esc(langName(l))}">
+          <span><b>${esc(displayLanguage(l))}</b>${stages.size > 1 ? stageChip(g.status?.[l]) : ''}</span>
+          <span class="bar"><i style="width:${p}%"></i></span><span class="pct">${p}%</span>
+        </a>`;
+      }).join('')}</div>
+    </section>`;
+  }).join('')}</div>`;
 }
 
 // ---------- этапы перевода языка ----------
@@ -402,6 +420,7 @@ const stageChip = (id) => { const [k, title, d] = stageInfo(id); return `<span c
 const icon = (label, path, attrs, tag = 'a') =>
     `<${tag} class="tool-icon" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></${tag}>`;
 const download = 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5';
+const repo = 'M7 8v8M17 8c0 5-10 1-10 8M4 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0';
 const releaseTag = 'M3 3h9l9 9-9 9-9-9zM7 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0';
 const publish = 'M8 14l-2-2C9 6 14 2 22 2c0 8-4 13-10 16l-2-2M6 12H2l3-5 5-1M12 18v4l5-3 1-5M8 16l-5 5m0-4-1 2m5 2-2 1M14 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0';
 const newRevision = 'M5 2h9l5 5v15H5zM14 2v6h5M9 15h6m-3-3v6';
@@ -2744,7 +2763,6 @@ async function renderOverview(slug) {
   crumbs.innerHTML = `${gamesCrumb()} / ${esc(game.title)}`;
   const gh = game.repo ? `https://github.com/${game.repo}` : null;
   const external = 'M14 3h7v7M21 3 10 14M10 5H4v15h15v-6';
-  const repo = 'M7 8v8M17 8c0 5-10 1-10 8M4 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0';
   const linkBtn = l => icon(l.title || t('link.' + l.kind), external,
     `href="${esc(l.url)}" target="_blank" rel="noopener nofollow"`);
 
@@ -2753,14 +2771,16 @@ async function renderOverview(slug) {
       const st = stats.find((x) => x.lang === l) || { approved: 0, voting: 0, total: 0 };
       const p = pct(st.approved, st.total);
       return `<div class="ov-lang" data-lang="${esc(l)}" data-rev-host>
-        <span class="ov-name"><a href="${href(slug, l)}" title="${esc(langName(l))} · ${esc(l)}${canManage ? ' · ' + esc(t('enc.output', { enc: game.encodings?.[l] || game.source_encoding || 'utf-8' })) : ''}"><b>${esc(langName(l))}</b></a></span>
-        <span class="ov-progress">
-          <span class="ov-numbers"><span class="pct">${p}%</span> <span class="ov-count muted">${st.approved}/${st.total}${st.voting ? ` <span class="vcount" title="${esc(t('ov.withVariants', { n: st.voting }))}">+${st.voting}</span>` : ''}</span></span>
-          <span class="bar"><i style="width:${p}%"></i></span>
-        </span>
-        <span class="ov-stage">${stageChip(status?.[l]?.status)}<small class="rev-label">${t('rev.label', { n: status?.[l]?.revision ?? 1 })}</small></span>
+        <a class="ov-open" href="${href(slug, l)}" aria-label="${esc(displayLanguage(l))}">
+          <span class="ov-name" title="${esc(langName(l))} · ${esc(l)}${canManage ? ' · ' + esc(t('enc.output', { enc: game.encodings?.[l] || game.source_encoding || 'utf-8' })) : ''}"><b>${esc(displayLanguage(l))}</b></span>
+          <span class="ov-progress">
+            <span class="ov-numbers"><span class="pct">${p}%</span> <span class="ov-count muted">${st.approved}/${st.total}${st.voting ? ` <span class="vcount" title="${esc(t('ov.withVariants', { n: st.voting }))}">+${st.voting}</span>` : ''}</span></span>
+            <span class="bar"><i style="width:${p}%"></i></span>
+          </span>
+          <span class="ov-stage">${stageChip(status?.[l]?.status)}<small class="rev-label">${t('rev.label', { n: status?.[l]?.revision ?? 1 })}</small></span>
+          <span class="btn small primary">${t('ov.translate')}</span>
+        </a>
         <span class="ov-actions">
-          <a class="btn small primary" href="${href(slug, l)}">${t('ov.translate')}</a>
           ${gh ? icon(t('ov.downloadTitle', { lang: langName(l) }), releaseTag, `href="${esc(gh)}/releases?q=${encodeURIComponent(l + '-')}&expanded=true" target="_blank" rel="noopener"`) : ''}
           ${canManage && game.repo ? icon(t('pub.publishLangTitle', { lang: langName(l) }), publish, `href="#/g/${encodeURIComponent(slug)}/settings?publish=${encodeURIComponent(l)}"`) : ''}
           ${moderates?.[l] && !snapshot.on ? revisionButton(slug, l, st.approved + (st.stale ?? 0), status?.[l]?.status || 'open', true) : ''}
