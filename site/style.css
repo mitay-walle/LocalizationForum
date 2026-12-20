@@ -463,3 +463,5 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .glossary label[hidden] { display: none; }
 .term-sprite { width: auto; height: auto; max-width: 120px; max-height: 120px; object-fit: contain; float: left; margin: 0 12px 6px 0; }
 .terms .term-sprite { width: 32px; height: 32px; vertical-align: middle; float: none; margin: 0 6px 0 0; }
+
+.glossary [data-preview] ul { max-height: 16rem; overflow: auto; overflow-wrap: anywhere; padding-left: 1.5rem; }

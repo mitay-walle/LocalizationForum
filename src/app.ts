@@ -1,3 +1,5 @@
+import { inflateRawSync } from 'node:zlib';
+import { spriteFiles, matchSprites } from '../site/zip.js';
 import { randomUUID } from 'node:crypto';
 import { PNG } from 'pngjs';
 import { Hono, type Context } from 'hono';
@@ -976,7 +978,7 @@ app.get('/games/:slug/glossary/sprites/:id', async (c) => {
 });
 
 function glossaryRows(gameId: number) {
-  return db()<Term[]>`select term, lang, translation, description, source_description, note, coalesce(sprite_id::text, '') as sprite_id from glossary where game_id = ${gameId} order by term, lang`;
+  return db()<(Term & {sprite_id: string})[]>`select term, lang, translation, description, source_description, note, coalesce(sprite_id::text, '') as sprite_id from glossary where game_id = ${gameId} order by term, lang`;
 }
 
 function matchingTerms(entries: Term[], source: string, languages: string[]) {
@@ -1000,6 +1002,44 @@ app.get('/games/:slug/glossary', async (c) => {
   const offset = Math.max(0, Number(c.req.query('offset')) || 0);
   const limit = Math.min(1000, Math.max(1, Number(c.req.query('limit')) || 1000));
   return c.json({ source_lang: game.source_lang, total: entries.length, entries: entries.slice(offset, offset + limit) });
+});
+
+// ZIP через MCP или уже разобранные браузером пачки PNG. Меняем только спрайты.
+app.post('/games/:slug/glossary/sprites', async (c) => {
+  const { game } = await requireManager(c);
+  type Item = { term: string; translation: string; sprite_id: string; sprite_base64: string };
+  const b = await body<{ lang: string; archive_base64?: string; replace?: boolean; preview?: boolean; items?: Item[] }>(c);
+  if (!b.lang || typeof b.lang !== 'string') return fail(400, 'Укажите язык глоссария');
+  let items = b.items;
+  let report;
+  if (b.archive_base64 !== undefined) {
+    if (typeof b.archive_base64 !== 'string' || b.archive_base64.length > 4000000) return fail(400, 'ZIP до 3 МБ');
+    const files = await spriteFiles(Buffer.from(b.archive_base64, 'base64'),
+      async (bytes: Uint8Array, size: number) => inflateRawSync(bytes, { maxOutputLength: size }), 6000000)
+      .catch(() => fail(400, 'Проверьте ZIP и размеры PNG'));
+    const matches = matchSprites(files, await glossaryRows(game.id), b.lang, b.replace === true);
+    report = matches.map(({ file, entry, status }) => ({ path: file.path, term: entry?.term, status }));
+    items = matches.filter(m => m.status === 'ready').map(({ file, entry }) => ({
+      term: entry.term, translation: entry.translation, sprite_id: entry.sprite_id, sprite_base64: Buffer.from(file.data).toString('base64'),
+    }));
+    if (!items.length) return c.json({ saved: 0, report });
+  }
+  if (!Array.isArray(items) || !items.length || items.length > 1000) return fail(400, 'От 1 до 1000 спрайтов');
+  const rows = items.map(r => {
+    if (!r || typeof r.term !== 'string' || typeof r.translation !== 'string' || typeof r.sprite_id !== 'string' ||
+      typeof r.sprite_base64 !== 'string') return fail(400, 'Неверное соответствие спрайта');
+    const png = readSprite(r.sprite_base64);
+    return { term: r.term, translation: r.translation, old: r.sprite_id, id: png.sprite_id!, data: png.sprite!.toString('base64') };
+  });
+  if (b.preview === true) return c.json({ saved: 0, report });
+  await db().begin(async sql => {
+    const changed = await sql`update glossary g set sprite_id = s.id, sprite = decode(s.data, 'base64')
+      from jsonb_to_recordset(${sql.json(rows)}) as s(term text, translation text, old text, id uuid, data text)
+      where g.game_id = ${game.id} and g.lang = ${b.lang} and g.term = s.term and g.translation = s.translation
+      and coalesce(g.sprite_id::text, '') = s.old and (${b.replace === true} or g.sprite_id is null)`;
+    if (changed.count !== rows.length) fail(409, 'Глоссарий изменился. Обновите страницу и проверьте соответствия.');
+  });
+  return c.json({ saved: rows.length, report });
 });
 
 app.post('/games/:slug/glossary', async (c) => {

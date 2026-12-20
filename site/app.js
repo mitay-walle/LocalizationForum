@@ -1,3 +1,4 @@
+import { makeZip, spriteFiles, matchSprites } from './zip.js';
 // LocalizationForum — клиент. Без сборки: обычный ES-модуль.
 import { LOCALES, detectLocale, getLocale, setLocale, t } from './i18n.js';
 import { ENCODINGS, decodeBytes, detectEncoding, looksBinary } from './encoding.js';
@@ -425,6 +426,17 @@ async function renderGlossary(slug) {
       <p class="muted">${t('gl.format')}</p>
       <input type="file" accept=".json">
       <button class="btn" data-upload disabled>${t('set.upload')}</button>
+    </details>
+    <details data-zip>
+      <summary>${t('gl.zip')}</summary>
+      <p class="muted">${t('gl.zipHelp')} ${t('gl.sprite')}</p>
+      <div class="toolbar">
+        <label>${t('gl.lang')} <select></select></label>
+        <input type="file" accept=".zip,application/zip">
+        <label class="check"><input type="checkbox"> ${t('gl.replace')}</label>
+      </div>
+      <div data-preview aria-live="polite"></div>
+      <button class="btn primary" disabled>${t('set.upload')}</button>
     </details>` : ''}
     <div data-rows></div>
   </section>`;
@@ -477,23 +489,26 @@ async function renderGlossary(slug) {
     form.elements[item ? 'translation' : 'term'].focus();
   }
   search.oninput = draw;
+  function splitBatches(items) {
+    // Спрайты могут превысить лимит тела запроса Vercel. Разбиваем по размеру JSON.
+    const batches = [[]];
+    let size = 0;
+    for (const item of items) {
+      const bytes = new Blob([JSON.stringify(item)]).size + 1;
+      if (size + bytes > 3000000 && size) {
+        batches.push([]);
+        size = 0;
+      }
+      batches.at(-1).push(item);
+      size += bytes;
+    }
+    return batches;
+  }
   if (editable) {
     const save = async (items) => {
       if (!Array.isArray(items) || !items.length || items.length > 1000) throw new Error(t('gl.format'));
-      // Спрайты могут превысить лимит тела запроса Vercel. Разбиваем по размеру JSON.
-      const batches = [[]];
-      let size = 0;
-      for (const item of items) {
-        const bytes = new Blob([JSON.stringify(item)]).size + 1;
-        if (size + bytes > 3000000 && size) {
-          batches.push([]);
-          size = 0;
-        }
-        batches.at(-1).push(item);
-        size += bytes;
-      }
       let saved = 0;
-      for (const entries of batches) {
+      for (const entries of splitBatches(items)) {
         saved += (await api(url, { method: 'POST', body: { entries } })).saved;
       }
       form.hidden = true;
@@ -527,6 +542,73 @@ async function renderGlossary(slug) {
     };
   }
   await load();
+  if (editable) setupSpriteImport(box.querySelector('[data-zip]'), url, () => entries, load, splitBatches);
+}
+
+function setupSpriteImport(panel, url, current, reload, splitBatches) {
+  const language = panel.querySelector('select');
+  const input = panel.querySelector('input[type=file]');
+  const replace = panel.querySelector('input[type=checkbox]');
+  const preview = panel.querySelector('[data-preview]');
+  const submit = panel.querySelector('button');
+  let files = [], ready = [];
+  function languages() {
+    const value = language.value;
+    const codes = [...new Set(current().map(e => e.lang))];
+    language.replaceChildren(...codes.map(code => new Option(langName(code), code)));
+    if (codes.includes(value)) language.value = value;
+  }
+  function draw() {
+    const matches = matchSprites(files, current(), language.value, replace.checked);
+    ready = matches.filter(m => m.status === 'ready');
+    submit.disabled = !ready.length;
+    preview.innerHTML = files.length ? `<p>${t('gl.summary', { count: ready.length, total: matches.length })}</p>
+      <ul>${matches.map(({file, entry, status}) => `<li>${esc(file.path)} → ${entry ? esc(entry.term + ' / ' + entry.translation) + ' · ' : ''}${t('gl.' + status)}</li>`).join('')}</ul>` : '';
+  }
+  languages();
+  panel.ontoggle = () => { if (panel.open) { languages(); draw(); } };
+  language.onchange = replace.onchange = draw;
+  input.onchange = async () => {
+    files = [];
+    draw();
+    const file = input.files[0];
+    if (!file) return;
+    input.disabled = true;
+    try {
+      if (file.size > 64 * 1024 * 1024) throw Error('size');
+      files = await spriteFiles(new Uint8Array(await file.arrayBuffer()));
+      languages();
+      draw();
+    } catch {
+      input.value = '';
+      preview.textContent = t('gl.invalidZip');
+    } finally { input.disabled = false; }
+  };
+  submit.onclick = async () => {
+    const controls = [input, language, replace, submit];
+    controls.forEach(el => el.disabled = true);
+    const pending = ready;
+    files = ready = [];
+    let saved = 0;
+    try {
+      const sprites = pending.map(({ file, entry: { term, translation, sprite_id } }) =>
+        ({ term, translation, sprite_id, sprite_base64: toBase64(file.data) }));
+      for (const items of splitBatches(sprites)) {
+        const body = { lang: language.value, replace: replace.checked, items };
+        saved += (await api(url + '/sprites', { method: 'POST', body })).saved;
+        preview.textContent = t('gl.saved', { saved });
+      }
+      input.value = '';
+      replace.checked = false;
+      toast(t('gl.saved', { saved }));
+    } catch (err) {
+      preview.textContent = t('gl.saved', { saved }) + '. ' + err.message;
+      input.value = '';
+    } finally {
+      controls.slice(0, 3).forEach(el => el.disabled = false);
+      try { await reload(); } catch (err) { toast(err.message); }
+    }
+  };
 }
 
 async function renderGame(slug, lang, q) {
@@ -1815,64 +1897,6 @@ function batches(files, limit = 3_000_000) {
 }
 
 // ---------- скачивание перевода .zip (собирается в браузере) ----------
-
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[n] = c >>> 0;
-  }
-  return t;
-})();
-
-function crc32(bytes) {
-  let c = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-/** Простой zip без сжатия (метод store) — без библиотек. */
-function makeZip(files) {
-  const enc = new TextEncoder();
-  const chunks = [];
-  const central = [];
-  let offset = 0;
-  for (const f of files) {
-    const name = enc.encode(f.path);
-    const data = f.bytes ?? enc.encode(f.content);
-    const crc = crc32(data);
-    const local = new DataView(new ArrayBuffer(30));
-    local.setUint32(0, 0x04034b50, true);
-    local.setUint16(4, 20, true);
-    local.setUint16(6, 0x0800, true); // UTF-8 имена
-    local.setUint32(14, crc, true);
-    local.setUint32(18, data.length, true);
-    local.setUint32(22, data.length, true);
-    local.setUint16(26, name.length, true);
-    chunks.push(local.buffer, name, data);
-    const cen = new DataView(new ArrayBuffer(46));
-    cen.setUint32(0, 0x02014b50, true);
-    cen.setUint16(4, 20, true);
-    cen.setUint16(6, 20, true);
-    cen.setUint16(8, 0x0800, true);
-    cen.setUint32(16, crc, true);
-    cen.setUint32(20, data.length, true);
-    cen.setUint32(24, data.length, true);
-    cen.setUint16(28, name.length, true);
-    cen.setUint32(42, offset, true);
-    central.push(cen.buffer, name);
-    offset += 30 + name.length + data.length;
-  }
-  const cenSize = central.reduce((s, b) => s + b.byteLength, 0);
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, files.length, true);
-  end.setUint16(10, files.length, true);
-  end.setUint32(12, cenSize, true);
-  end.setUint32(16, offset, true);
-  return new Blob([...chunks, ...central, end.buffer], { type: 'application/zip' });
-}
 
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act="download"], [data-act="mod-remove"], [data-act="ban-remove"]');

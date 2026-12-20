@@ -1,3 +1,4 @@
+import { makeZip } from '../site/zip.js';
 // MCP + OAuth + токены на настоящем Postgres (TEST_DATABASE_URL, база очищается).
 import { PNG } from 'pngjs';
 import { createHash } from 'node:crypto';
@@ -329,6 +330,24 @@ describe.skipIf(!url)('mcp + oauth', async () => {
     expect(result.strings[0]).toMatchObject({ sources: { en: 'Fairy Garden', ru: 'Сад фей' }, approved: 'Feengarten',
       variants: [{ id: vid, votes: 1 }], glossary: [{ ...entry, note: 'Creature', description: described.description, source_description: described.source_description }] });
     expect(await download()).toBe(before);
+    const archive = makeZip([{ path: 'faces/Фея.png', bytes: image }, { path: 'air.PNG', bytes: image }, { path: 'extra.png', bytes: image }]);
+    const args = { lang: 'ru', archive_base64: Buffer.from(await archive.arrayBuffer()).toString('base64') };
+    const upload = (opts = {}, token = owner) => invoke('upload_glossary_sprites', { ...args, ...opts }, token);
+    expect((await upload({ preview: false }, apiToken)).isError).toBe(true);
+    expect((await upload()).data).toMatchObject({ saved: 0, report: [{ status: 'existing' }, { status: 'ready' }, { status: 'unknown' }] });
+    expect((await upload({ preview: false })).data.saved).toBe(1);
+    expect((await upload({ preview: false })).data.saved).toBe(0);
+    expect((await req(path)).status).toBe(200);
+    expect((await upload({ preview: false, replace: true })).data.saved).toBe(2);
+    expect((await req(path)).status).toBe(404);
+    const updated = (await invoke('list_glossary', { query: 'Фея' })).data.entries[0];
+    expect(updated).toMatchObject({ ...entry, note: 'Creature', description: described.description, source_description: described.source_description });
+    const direct = (sprite_id: string) => req('/api/games/parallel/glossary/sprites', {
+      method: 'POST', headers: { Authorization: `Bearer ${boss}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang: 'ru', replace: true, items: [{ ...entry, sprite_id, sprite_base64: described.sprite_base64 }] }),
+    });
+    expect((await direct(terms.entries[0].sprite_id)).status).toBe(409);
+    expect((await direct(updated.sprite_id)).status).toBe(200);
     expect((await invoke('upsert_glossary', { entries: [{ ...entry, sprite_base64: null }] })).data.saved).toBe(1);
     expect((await req(path)).status).toBe(404);
     expect((await invoke('delete_glossary_entry', entry)).data.deleted).toBe(1);

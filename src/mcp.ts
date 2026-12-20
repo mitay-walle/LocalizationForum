@@ -35,7 +35,7 @@ const text = (data: unknown) => ({ content: [{ type: 'text' as const, text: type
 const failText = (msg: string) => ({ ...text(msg), isError: true });
 
 function buildServer(call: Call, login: string, base: string) {
-  const server = new McpServer({ name: 'localization-forum', version: '1.3.0' }, { instructions: instructions() });
+  const server = new McpServer({ name: 'localization-forum', version: '1.4.0' }, { instructions: instructions() });
   const guard = async (method: string, path: string, body?: unknown) => {
     const r = await call(method, path, body);
     if (r.status >= 400) throw new Error(r.data?.error ? `${r.data.error}${r.data.issues ? ': ' + r.data.issues.map((i: any) => i.message).join('; ') : ''}` : `HTTP ${r.status}`);
@@ -267,6 +267,13 @@ function buildServer(call: Call, login: string, base: string) {
     'Управляющий игрой. term — термин основного оригинала, lang — код языка соответствия, translation — перевод, source_description — пояснение на основном языке, description — на языке перевода, note — служебная заметка. Пропущенные описания и заметки сохраняются, пустая строка их очищает. sprite_base64 — PNG в base64 до 512 × 512 и 256 КБ. null удаляет картинку, пропуск сохраняет.',
     { game: z.string(), entries: z.array(z.object({ term: z.string().min(1), lang: z.string(), translation: z.string().min(1), description: z.string().max(2000).optional(), source_description: z.string().max(2000).optional(), sprite_base64: z.string().nullable().optional(), note: z.string().optional() })).min(1).max(1000) },
     async ({ game, entries }) => guard('POST', `${g(game)}/glossary`, { entries }),
+  );
+
+  tool(
+    'upload_glossary_sprites', 'Импорт спрайтов из ZIP',
+    'Управляющий игрой. ZIP до 3 МБ в base64, после распаковки до 6 МБ, UTF-8, до 1000 PNG до 512 × 512 и 256 КиБ каждый. Имя файла без расширения совпадает с термином или переводом указанного языка. preview=true только проверяет, preview=false сохраняет совпадения. replace=true разрешает замену.',
+    { game: z.string(), lang: z.string(), archive_base64: z.string().max(4000000), replace: z.boolean().default(false), preview: z.boolean().default(true) },
+    async ({ game, ...input }) => guard('POST', `${g(game)}/glossary/sprites`, input),
   );
 
   tool(
