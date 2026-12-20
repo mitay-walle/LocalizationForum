@@ -1,3 +1,4 @@
+import { fieldDrafts } from './field-drafts.js';
 import { selectedSource, setupTooltips, termRanges } from './source-view.js';
 import { glossaryTabs, richPanel, setupExamples, renderAssets } from './rich-panel.js';
 import { draftTools, setupDrafts, highlightDraft, clearDraftHighlights } from './draft.js';
@@ -18,6 +19,11 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
 };
+
+const drafts = fieldDrafts(store, () => me?.login ?? null);
+view.addEventListener('input', e => {
+  if (!e.target.matches('textarea[data-act=draft]')) drafts.save(e.target);
+});
 
 // После входа API возвращает нас на #token=… — забираем токен и восстанавливаем маршрут.
 if (location.hash.startsWith('#token=')) {
@@ -508,8 +514,27 @@ function richEditor(panel, game, slug, splitBatches) {
       renderRich(rule.open + t('gl.exampleWord') + ' · Amy 123' + rule.close, rule.prefix || '', game.rich_text, slug, 'preview', esc, 'sample'));
   }
   refresh();
+  const examples = ['[data-rule-search]', '[data-key]', '[data-sample]', '[data-icons] input[type=search]'];
+  const bindExample = selector => {
+    const field = panel.querySelector(selector);
+    if (drafts.bind(field, ['rich', slug, selector])) field.dispatchEvent(new Event('input'));
+  };
+  if (editor && drafts.bind(editor, ['rich', slug, 'rules'])) editor.oninput();
+  examples.forEach(bindExample);
   if (!editor) return;
-  panel.querySelector('[data-reset]').onclick = refresh;
+  panel.addEventListener('input', event => {
+    if (event.target.hasAttribute('data-field')) drafts.save(editor);
+  });
+  panel.addEventListener('click', event => {
+    if (event.target.closest('[data-add],[data-remove],[data-preset]')) drafts.save(editor);
+  });
+  function reset() {
+    drafts.pending(panel)();
+    refresh();
+    drafts.bind(editor, ['rich', slug, 'rules']);
+    examples.forEach(bindExample);
+  }
+  panel.querySelector('[data-reset]').onclick = reset;
   async function apply(rich, check = false) {
     if (new Set(rich.files.map(f => f.name)).size !== rich.files.length) throw Error(t('gl.packageError'));
     const batches = splitBatches(rich.files.map(f => ({ name: f.name, base64: toBase64(f.data) })), 3800000);
@@ -519,7 +544,7 @@ function richEditor(panel, game, slug, splitBatches) {
     }
     if (check) return;
     game.rich_text = result;
-    refresh();
+    reset();
     status.textContent = result.missing.length ? t('gl.missing', { names: result.missing.join(', ') }) : t('gl.applied');
     return status.textContent;
   }
@@ -605,6 +630,7 @@ async function renderGlossary(slug, richTab) {
   glossaryTabs(box, richTab);
   const applyRich = richEditor(box.querySelector('[data-rich]'), game, slug, splitBatches);
   const search = box.querySelector('#terms-panel input[type=search]');
+  drafts.bind(search, ['terms-search', slug]);
   const rows = box.querySelector('[data-rows]');
   let entries = [];
   function draw() {
@@ -644,13 +670,17 @@ async function renderGlossary(slug, richTab) {
     draw();
   }
   const form = box.querySelector('form');
-  function edit(item) {
+  const lastEntry = drafts.key(['editing-term', slug]);
+  function edit(item, focus = true) {
     form.reset();
     form.hidden = false;
     form.querySelector('[data-clear-sprite]').closest('label').hidden = !item?.sprite_id;
     for (const key of ['term', 'lang', 'translation', 'source_description', 'description', 'note']) form.elements[key].value = item?.[key] ?? '';
     form.elements.term.readOnly = form.elements.lang.readOnly = !!item;
-    form.elements[item ? 'translation' : 'term'].focus();
+    const id = item ? [item.lang, item.term] : [];
+    drafts.form(form, 'term', slug, ...id);
+    store.set(lastEntry, JSON.stringify(id));
+    if (focus) form.elements[item ? 'translation' : 'term'].focus();
   }
   search.oninput = draw;
   function splitBatches(items, limit = 3000000) {
@@ -680,10 +710,15 @@ async function renderGlossary(slug, richTab) {
       await load();
     };
     box.querySelector('[data-new]').onclick = () => edit();
-    box.querySelector('[data-cancel]').onclick = () => { form.hidden = true; };
+    box.querySelector('[data-cancel]').onclick = () => {
+      drafts.pending(form)();
+      store.set(lastEntry, null);
+      form.hidden = true;
+    };
     form.onsubmit = async (event) => {
       event.preventDefault();
       try {
+        const saved = drafts.pending(form);
         const entry = Object.fromEntries(new FormData(form));
         const sprite = form.querySelector('[data-sprite]').files[0];
         if (sprite) {
@@ -691,6 +726,8 @@ async function renderGlossary(slug, richTab) {
           entry.sprite_base64 = toBase64(new Uint8Array(await sprite.arrayBuffer()));
         } else if (form.querySelector('[data-clear-sprite]').checked) entry.sprite_base64 = null;
         await save([entry]);
+        saved();
+        store.set(lastEntry, null);
       } catch (err) { toast(err.message); }
     };
     const panel = box.querySelector('[data-package]');
@@ -758,6 +795,13 @@ async function renderGlossary(slug, richTab) {
     };
   }
   await load();
+  if (editable && store.get(lastEntry)) {
+    try {
+      const [lang, term] = JSON.parse(store.get(lastEntry));
+      const item = entries.find(e => e.lang === lang && e.term === term);
+      if (!lang || item) edit(item, false);
+    } catch { store.set(lastEntry, null); }
+  }
   const download = box.querySelector('[data-export-package]');
   download.onclick = async () => {
     download.disabled = true;
@@ -848,6 +892,14 @@ async function renderGame(slug, lang, q) {
     location.replace(`#/g/${encodeURIComponent(slug)}`);
     return;
   }
+  const searchKey = drafts.key(['pending-search', slug, lang, location.hash]);
+  const pendingSearch = store.get(searchKey);
+  if (pendingSearch !== null) {
+    store.set(searchKey, null);
+    q.set('q', pendingSearch);
+    q.delete('page');
+    history.replaceState(null, '', '#/g/' + encodeURIComponent(slug) + '/' + encodeURIComponent(lang) + '?' + q);
+  }
   const params = { file: q.get('file') || '', filter: q.get('filter') || 'all', q: q.get('q') || '', page: Number(q.get('page') || 1) };
   const qs = new URLSearchParams({ lang, filter: params.filter, page: String(params.page) });
   if (params.file) qs.set('file', params.file);
@@ -918,6 +970,16 @@ async function renderGame(slug, lang, q) {
         ${pages > 1 ? renderPager(slug, lang, params, pages) : ''}
       </section>
     </div>`;
+  for (const card of view.querySelectorAll('[data-string]')) restoreTranslation(card);
+  drafts.bind(view.querySelector('.pager input'), ['page', slug, lang, params.file, params.q, params.filter, params.page]);
+}
+
+function restoreTranslation(card) {
+  const ta = card.querySelector('textarea[data-act=draft]');
+  if (!ta || !me || !drafts.bind(ta, ['translation', state.slug, state.lang, ta.dataset.id])) return;
+  card.querySelector('.propose').hidden = false;
+  card.querySelector('.draft-toggle').setAttribute('aria-expanded', 'true');
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 function renderPager(slug, lang, params, pages) {
@@ -963,6 +1025,7 @@ view.addEventListener('submit', event => {
     field.reportValidity();
     return;
   }
+  drafts.clear(field);
   location.hash = href(state.slug, state.lang, { ...state.params, page });
 });
 
@@ -1280,6 +1343,7 @@ document.addEventListener('click', async (e) => {
       const ta = card.querySelector('textarea');
       const text = ta.value;
       const r = await api(`/strings/${el.dataset.id}/variants`, { method: 'POST', body: { lang: L, text } });
+      drafts.clear(ta, text);
       toast(r.issues?.length ? t('variant.addedIssues') : t('variant.added'), {
         label: t('undo.propose'),
         run: async () => {
@@ -1297,6 +1361,7 @@ document.addEventListener('click', async (e) => {
     } else if (act === 'approve' || act === 'approve-text') {
       const body = act === 'approve' ? { lang: L, variantId: Number(el.dataset.variant) } : { lang: L, text: card.querySelector('textarea').value };
       await api(`/strings/${el.dataset.id}/approve`, { method: 'POST', body });
+      if (act === 'approve-text') drafts.clear(card.querySelector('textarea'), body.text);
       toast(t('approve.done'), { label: t('undo.approve'), run: restoreApproval });
       await refreshCard(card);
     } else if (act === 'unapprove') {
@@ -1339,6 +1404,8 @@ async function refreshCard(card) {
   if (!fresh) return card.remove();
   Object.assign(s, fresh);
   card.outerHTML = renderString(fresh);
+  const updated = view.querySelector(`[data-string="${id}"]`);
+  if (updated) restoreTranslation(updated);
 }
 
 view.addEventListener('click', e => {
@@ -1363,7 +1430,7 @@ setupDrafts(view, root => {
   };
 });
 
-let checkTimer;
+const checkTimers = new WeakMap();
 document.addEventListener('input', (e) => {
   const ta = e.target.closest('textarea[data-act="draft"]');
   if (!ta) return;
@@ -1401,14 +1468,17 @@ document.addEventListener('input', (e) => {
   ta.style.height = ta.scrollHeight + 2 + 'px';
   card.querySelector('.draft-toggle').classList.toggle('has-draft', !!ta.value.trim());
   card.querySelector('.propose-row').hidden = !ta.value.trim();
-  clearTimeout(checkTimer);
+  drafts.save(ta);
+  clearTimeout(checkTimers.get(ta));
   if (!ta.value.trim()) return showIssues(card, []);
-  checkTimer = setTimeout(async () => {
+  checkTimers.set(ta, setTimeout(async () => {
+    if (!ta.isConnected) return;
+    const text = ta.value;
     try {
       const r = await api(`/strings/${ta.dataset.id}/variants`, { method: 'POST', body: { lang: lang(), text: ta.value, check: true } });
-      showIssues(card, r.issues);
+      if (ta.value === text) showIssues(card, r.issues);
     } catch {}
-  }, 400);
+  }, 400));
 });
 
 document.addEventListener('keydown', (e) => {
@@ -1469,7 +1539,11 @@ let searchTimer;
 document.addEventListener('input', (e) => {
   if (!e.target.matches('input[data-act="search"]')) return;
   clearTimeout(searchTimer);
+  const searchKey = drafts.key(['pending-search', state.slug, state.lang, location.hash]);
+  store.set(searchKey, e.target.value);
   searchTimer = setTimeout(() => {
+    store.set(searchKey, null);
+    if (!e.target.isConnected) return;
     location.hash = href(state.slug, state.lang, { ...state.params, q: e.target.value.trim(), page: 1 }).slice(1);
   }, 400);
 });
@@ -1585,7 +1659,9 @@ async function renderNewGame() {
       <ul class="issues"></ul>
     </form>`;
   const form = view.querySelector('form');
-  let slugTouched = false;
+  drafts.form(form, 'new-game');
+  let slugTouched = !!form.slug.value;
+  if (!slugTouched && form.title.value) form.slug.value = slugify(form.title.value);
   form.slug.addEventListener('input', () => (slugTouched = true));
   form.title.addEventListener('input', () => {
     if (!slugTouched) form.slug.value = slugify(form.title.value);
@@ -1594,6 +1670,7 @@ async function renderNewGame() {
     e.preventDefault();
     const f = form.elements;
     try {
+      const saved = drafts.pending(form);
       const r = await api('/games', {
         method: 'POST',
         body: {
@@ -1607,6 +1684,7 @@ async function renderNewGame() {
         },
       });
       toast(t('new.created'));
+      saved();
       location.hash = `#/g/${encodeURIComponent(r.slug)}/settings`;
     } catch (err) {
       form.querySelector('.issues').innerHTML = `<li class="error">${esc(err.message)}</li>`;
@@ -1821,6 +1899,9 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     </div>`;
 
   const forms = Object.fromEntries([...view.querySelectorAll('form[data-form]')].map((f) => [f.dataset.form, f]));
+  for (const [name, form] of Object.entries(forms)) {
+    if (name !== 'delete') drafts.form(form, 'settings', slug, name, name === 'bans' ? q.get('ban') : null);
+  }
   forms.settings.querySelector('[data-lp-add]').outerHTML = settingsButton('lp.add', 'add', 'type="button" data-lp-add', false);
   for (const tip of view.querySelectorAll('label [data-help]')) {
     tip.onclick = event => event.preventDefault();
@@ -1834,9 +1915,11 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     forms[name]?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const form = forms[name];
+      const saved = drafts.pending(form);
       busy(form, true);
       try {
         await fn(form);
+        if (!form.querySelector('.issues .error') && name !== 'publish' && !(name === 'reference' && pending)) saved();
       } catch (err) {
         report(form, [['error', err.message]]);
       } finally {
@@ -2134,6 +2217,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
   of.addEventListener('submit', (e) => e.preventDefault());
+  orig.q = of.q.value.trim();
   of.q.addEventListener('input', () => {
     orig.q = of.q.value.trim();
     renderOrig();
@@ -2480,6 +2564,7 @@ async function renderFormats(slug, q) {
 
   const form = view.querySelector('form');
   const report = (items) => (form.querySelector('.issues').innerHTML = items.map(([l, m]) => `<li class="${l}">${esc(m)}</li>`).join(''));
+  drafts.form(form, 'format', slug, q.get('from'));
   const readConfig = () => {
     try {
       return JSON.parse(form.config.value);
@@ -2489,7 +2574,10 @@ async function renderFormats(slug, q) {
   };
   form.from?.addEventListener('change', () => {
     const f = formats.find((x) => x.slug === form.from.value);
-    if (f?.config) form.config.value = JSON.stringify(f.config, null, 2);
+    if (f?.config) {
+      form.config.value = JSON.stringify(f.config, null, 2);
+      drafts.save(form.config);
+    }
     runPreview();
   });
 
@@ -2532,6 +2620,7 @@ async function renderFormats(slug, q) {
     e.preventDefault();
     try {
       const config = readConfig();
+      const saved = drafts.pending(form);
       if (isNew) {
         await api('/formats', { method: 'POST', body: { slug: form.slug.value.trim(), title: form.title.value, config } });
         toast(t('fmt.created'));
@@ -2540,6 +2629,7 @@ async function renderFormats(slug, q) {
         const r = await api(`/formats/${encodeURIComponent(base.slug)}`, { method: 'POST', body: { title: form.title?.value, config } });
         report([['ok', t('common.saved')], ...(r.games.length ? [['warn', t('fmt.usedBy', { games: r.games.join(', ') })]] : [])]);
       }
+      saved();
     } catch (err) {
       report([['error', err.message]]);
     }
@@ -2621,11 +2711,13 @@ async function renderTokens() {
       </section>
     </div>`;
   const form = view.querySelector('[data-form=new-token]');
+  drafts.bind(form.elements.name, ['token-label']);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
       const r = await api('/tokens', { method: 'POST', body: { name: form.name.value } });
       form.querySelector('.new-token').innerHTML = `<div class="token-box"><code>${esc(r.token)}</code><button class="btn small" type="button" data-copy="${esc(r.token)}">${t('tok.copy')}</button></div><p class="muted">${t('tok.copyNow')}</p>`;
+      drafts.clear(form.elements.name);
       form.name.value = '';
     } catch (err) {
       form.querySelector('.issues').innerHTML = `<li class="error">${esc(err.message)}</li>`;
@@ -2809,7 +2901,11 @@ document.addEventListener('click', (e) => {
   const code = lpPicked(box);
   if (!code) return;
   if (box.hasAttribute('data-ov-add')) return overviewAddLang(box, code);
-  if (lpAdd(box.closest('[data-lp]'), code)) box.querySelector('[data-lp-code]').value = '';
+  if (lpAdd(box.closest('[data-lp]'), code)) {
+    const input = box.querySelector('[data-lp-code]');
+    input.value = '';
+    drafts.save(input);
+  }
 });
 document.addEventListener('change', (e) => {
   const sel = e.target.closest?.('[data-lp-select]');
@@ -2904,6 +3000,8 @@ async function renderOverview(slug) {
       ${canManage ? `<details class="ov-addlang"><summary title="${addLanguage}" aria-label="${addLanguage}">${addIcon}</summary>${langAddBox(game.languages, game.source_languages || game.source_lang, 'data-ov-add')}</details>` : ''}
     </section>
     ${creditRows ? `<section class="panel"><h2>${t('ov.credits')}</h2><ul class="ov-credits">${creditRows}</ul></section>` : ''}`;
+  const code = view.querySelector('.ov-addlang [data-lp-code]');
+  if (drafts.bind(code, ['overview', slug])) code.closest('details').open = true;
 }
 
 /** Тихая строка «.xml → RimWorld · .gpc → Gunpoint · .png — как есть» на странице игры. */
@@ -2927,6 +3025,7 @@ async function overviewAddLang(box, code) {
   if (err) return;
   try {
     await saveLanguages([...overview.game.languages, code]);
+    drafts.clear(box.querySelector('[data-lp-code]'));
     toast(t('ov.langAdded', { lang: langName(code) }));
     await route();
   } catch (e) {
