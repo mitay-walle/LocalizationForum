@@ -150,7 +150,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 
 /* Translation workspace */
 .view:has(.layout, .rich-layout, .game-settings) { max-width: none; }
-.layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; }
+.layout { display: grid; grid-template-columns: clamp(320px, 30vw, 600px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .layout:has(.side[hidden]) { grid-template-columns: minmax(0, 1fr); }
 .tool-icon[aria-expanded=true] { color: var(--accent); background: var(--accent-soft); }
 .file-filter { max-width: 16em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -709,3 +709,37 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .pr-preview del { color: #ffabab; }
 .pr-preview ins { color: #93e8c1; }
 .pr-preview form { display:flex; gap: .5rem; justify-content: flex-end; margin-top: 1rem; }
+
+.file-top { position: sticky; top: -8px; z-index: 2; background: var(--panel); padding-top: 6px; }
+.file-top .side-sort [data-file-view] { flex: 0 0 34px; }
+.file-top .side-sort [aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.side .file-table .file-row, .file-head {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) max-content; gap: 8px; align-items: center;
+}
+.file-head { padding: 5px 10px; font-size: .78rem; color: var(--muted); }
+.file-table .dir, .file-tree summary { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.file-tree details { margin-left: .75rem; border-left: 1px solid var(--sep); }
+.file-tree > details { margin-left: 0; border: 0; }
+.file-tree summary { padding: 5px 8px; font-size: .88rem; cursor: pointer; list-style-position: inside; }
+.file-tree summary:hover { background: var(--field); }
+.file-tree details > a { margin-left: .65rem; }
+.game-settings .actions.save-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 8px; }
+.save-row > :first-child { min-width: 0; margin: 0; }
+.game-settings [data-save] { margin-left: auto; align-self: end; }
+.game-settings [data-save]:not([data-primary]):not(:hover,:focus-visible) { color: var(--muted); background: transparent; opacity: .65; }
+.game-settings [data-form=originals] { grid-column: 1 / -1; }
+.orig-table { table-layout: fixed; }
+.orig-table th { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+.orig-table :is(td,th) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 4px 6px; }
+.orig-table .orig-path { min-width: 0; }
+.orig-path > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.orig-table .orig-fmt { width: 9em; }
+.orig-table .orig-enc { width: 9em; font-size: .82rem; }
+.orig-table th:last-child { width: 78px; }
+.orig-act .tool-icon { display: inline-grid; vertical-align: middle; width: 32px; height: 32px; color: var(--muted); background: transparent; }
+.orig-act [data-orig-del]:hover { color: var(--bad); }
+@media (min-width: 1100px) {
+  .orig-path { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; align-items: center; min-height: 40px; }
+}
+@media (max-width: 900px) { .orig-table .orig-fmt, .orig-table .orig-enc { display: none; } }
+@media (max-width: 500px) { .orig-table .num { display: none; } }

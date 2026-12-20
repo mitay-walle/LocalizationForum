@@ -74,6 +74,9 @@ export default {
 
   'side.all': 'Todos los archivos',
   'side.sort': 'Ordenar por «{col}»',
+  'side.table': 'Tabla',
+  'side.tree': 'Árbol de carpetas',
+  'side.path': 'Ruta',
   'side.sort.name': 'Nombre',
   'side.sort.done': 'Hecho',
   'side.sort.total': 'Cadenas',

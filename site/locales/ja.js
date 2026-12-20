@@ -74,6 +74,9 @@ export default {
 
   'side.all': 'すべてのファイル',
   'side.sort': '「{col}」で並べ替え',
+  'side.table': '表',
+  'side.tree': 'フォルダーツリー',
+  'side.path': 'パス',
   'side.sort.name': '名前',
   'side.sort.done': '進捗',
   'side.sort.total': '件数',

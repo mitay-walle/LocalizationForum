@@ -74,6 +74,9 @@ export default {
 
   'side.all': 'Todos os arquivos',
   'side.sort': 'Ordenar por “{col}”',
+  'side.table': 'Tabela',
+  'side.tree': 'Árvore de pastas',
+  'side.path': 'Caminho',
   'side.sort.name': 'Nome',
   'side.sort.done': 'Pronto',
   'side.sort.total': 'Strings',

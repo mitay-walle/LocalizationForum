@@ -162,6 +162,9 @@ export default {
 
   'side.all': 'All files',
   'side.sort': 'Sort by “{col}”',
+  'side.table': 'Table',
+  'side.tree': 'Folder tree',
+  'side.path': 'Path',
   'side.sort.name': 'Name',
   'side.sort.done': 'Done',
   'side.sort.total': 'Strings',
@@ -279,7 +282,7 @@ export default {
   'set.modAssigned': 'Moderator assigned',
   'set.modRemoved': 'Permissions removed',
   'set.rules': 'Variant check rules',
-  'set.rulesHelp': 'A list of regular expressions per language. A match gives a warning (warn) or blocks submission (error).',
+  'set.rulesHelp': 'A list of regular expressions per language. A match gives a warning (warn) or blocks submission (error). Optional keyPattern limits the rule to matching string keys.',
   'set.rulesSave': 'Save rules',
   'set.rulesSaved': 'Rules saved',
   'set.notJson': 'This is not JSON: {error}',

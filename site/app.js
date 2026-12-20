@@ -1,3 +1,4 @@
+import { fileParts, fileTree } from './file-tree.js';
 import { brandPath } from './brands.js';
 import { progress } from './progress.js';
 import { fieldDrafts } from './field-drafts.js';
@@ -938,7 +939,7 @@ async function renderGame(slug, lang, q) {
   const preferred = store.get('source:' + slug);
   const original = originals.includes(preferred) ? preferred : game.source_lang;
   params.page = data.page;
-  state = { slug, lang, game, original, modes: new Map(), data, params, files: files.files, stage, can, ban, canManage };
+  state = { slug, lang, game, original, linkedFile: data.strings.find(s => s.id === line)?.file, modes: new Map(), data, params, files: files.files, stage, can, ban, canManage };
   for (const row of data.strings) {
     state.modes.set(row.id, store.get('text-mode:' + slug + ':' + row.id) || 'preview');
   }
@@ -1775,6 +1776,7 @@ function helpTip(html) {
 function settingsButton(key, action, attrs = '', primary = true) {
   const name = t(key);
   const title = action === 'reparse' ? name + ' · ' + t('set.reparseTitle') : name;
+  if (action === 'save') attrs += ' data-save';
   return icon(name, settingsIcons[action], attrs + (primary ? ' data-primary' : ''), 'button', title);
 }
 
@@ -1945,7 +1947,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
 
       <form class="panel form" data-form="rules">
         <h2>${t('set.rules')} ${helpTip(t('set.rulesHelp'))}</h2>
-        <textarea name="rules" class="mono" rows="8" spellcheck="false">${esc(JSON.stringify(game.rules && Object.keys(game.rules).length ? game.rules : { [game.languages[0]]: [{ pattern: '\\s-\\s', message: 'Use an em dash (—) between words', level: 'warn' }] }, null, 2))}</textarea>
+        <textarea name="rules" class="mono" rows="8" spellcheck="false">${esc(JSON.stringify(game.rules && Object.keys(game.rules).length ? game.rules : { [game.languages[0]]: [] }, null, 2))}</textarea>
         <div class="actions">${settingsButton('set.rulesSave', 'save')}</div>
         <ul class="issues"></ul>
       </form>
@@ -1961,7 +1963,31 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     </div>`;
 
   const forms = Object.fromEntries([...view.querySelectorAll('form[data-form]')].map((f) => [f.dataset.form, f]));
+  const watchSave = form => {
+    const button = form.querySelector('button[data-save]');
+    if (!button) return;
+    const actions = button.parentElement;
+    if (actions.children.length > 1 || actions.previousElementSibling?.matches('h2')) actions.append(button);
+    else {
+      const field = actions.previousElementSibling;
+      field.before(actions);
+      actions.prepend(field);
+      actions.classList.add('save-row');
+    }
+    const value = () => JSON.stringify([...new FormData(form)].filter(([k]) => k !== 'newExt'));
+    let base = value();
+    const update = () => button.toggleAttribute('data-primary', base !== value());
+    button.removeAttribute('data-primary');
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    form.addEventListener('click', () => queueMicrotask(update));
+    form.addEventListener('saved', e => { base = e.detail; update(); });
+    queueMicrotask(update);
+    return value;
+  };
+  const tracked = new Map();
   for (const [name, form] of Object.entries(forms)) {
+    if (name !== 'formats') tracked.set(form, watchSave(form));
     if (name !== 'delete') drafts.form(form, 'settings', slug, name, name === 'bans' ? q.get('ban') : null);
   }
   forms.settings.querySelector('[data-lp-add]').outerHTML = settingsButton('lp.add', 'add', 'type="button" data-lp-add', false);
@@ -1978,10 +2004,14 @@ async function renderSettings(slug, q = new URLSearchParams()) {
       e.preventDefault();
       const form = forms[name];
       const saved = drafts.pending(form);
+      const submitted = tracked.get(form)?.();
       busy(form, true);
       try {
         await fn(form);
-        if (!form.querySelector('.issues .error') && name !== 'publish' && !(name === 'reference' && pending)) saved();
+        if (!form.querySelector('.issues .error') && name !== 'publish' && !(name === 'reference' && pending)) {
+          saved();
+          if (submitted) form.dispatchEvent(new CustomEvent('saved', { detail: submitted }));
+        }
       } catch (err) {
         report(form, [['error', err.message]]);
       } finally {
@@ -2025,6 +2055,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
   // Reload the originals panel below.
   let loadOrigLater = async () => {};
   renderFormatMap();
+  tracked.set(forms.formats, watchSave(forms.formats));
   forms.formats.querySelector('[data-fmap-add]').addEventListener('click', () => {
     const f = forms.formats;
     let ext = f.newExt.value.trim().toLowerCase();
@@ -2190,13 +2221,12 @@ async function renderSettings(slug, q = new URLSearchParams()) {
               const i = f.path.lastIndexOf('/');
               return `<tr data-path="${esc(f.path)}">
                 <td><input type="checkbox" data-orig-pick ${orig.sel.has(f.path) ? 'checked' : ''} aria-label="${esc(f.path)}"></td>
-                <td class="orig-path">${i >= 0 ? `<span class="dir">${esc(f.path.slice(0, i + 1))}</span>` : ''}${esc(f.path.slice(i + 1))}</td>
-                <td class="orig-fmt">${esc(f.format ? formatTitle(formats, f.format) : '—')}</td>
+                <td class="orig-path" title="${esc(f.path)}"><span>${esc(f.path.slice(i + 1))}</span>${i >= 0 ? `<span class="dir">${esc(f.path.slice(0,i))}</span>` : ''}</td>
+                <td class="orig-fmt" title="${esc(f.format ? formatTitle(formats, f.format) : '—')}">${esc(f.format || '—')}</td>
                 <td class="orig-enc mono">${f.data || f.encoding === 'binary' ? '—' : esc(f.encoding)}</td>
                 <td class="num">${sizeFmt(f.size)}</td>
                 <td class="num">${f.strings}</td>
-                <td class="orig-act"><button type="button" class="link" data-orig-dl title="${esc(t('orig.download'))}">${t('orig.download')}</button>
-                  <button type="button" class="link bad" data-orig-del>${t('orig.delete')}</button></td>
+                <td class="orig-act">${icon(t('orig.download'),download,'type="button" data-orig-dl','button')}${settingsButton('orig.delete','remove','type="button" data-orig-del',false)}</td>
               </tr>`;
             })
             .join('')}</tbody></table></div>`;
@@ -2824,7 +2854,7 @@ const FILE_SORTS = ['name', 'done', 'total'];
 
 function sortFiles(list) {
   const { key = 'name', dir = 'asc' } = uiPrefs.fileSort || {};
-  const val = (f) => (key === 'done' ? (f.total ? (f.approved - (f.review || 0)) / f.total : 0) : key === 'total' ? f.total : f.file.toLowerCase());
+  const val = (f) => (key === 'done' ? (f.total ? (f.approved - (f.review || 0)) / f.total : 0) : key === 'total' ? f.total : fileParts(f.file).name.toLowerCase());
   const k = dir === 'asc' ? 1 : -1;
   return [...list].sort((a, b) => {
     const x = val(a), y = val(b);
@@ -2837,26 +2867,57 @@ function sortFiles(list) {
 function renderSide(files, st) {
   const { slug, lang, params } = state ?? {};
   const sort = uiPrefs.fileSort || { key: 'name', dir: 'asc' };
-  const head = `<div class="side-sort">${FILE_SORTS.map((k) => {
+  const tree = store.get('file-view:' + slug) === 'tree';
+  const modes = [
+    ['table', 'M3 4h18v16H3zM3 9h18M3 14h18M12 4v16'],
+    ['tree', 'M3 3h7v5H3zM13 11h8v4h-8zM13 18h8v4h-8zM6 8v12h7M6 13h7'],
+  ].map(([id,path]) => icon(t('side.' + id), path, `data-file-view="${id}" aria-pressed="${tree === (id === 'tree')}"`, 'button')).join('');
+  const head = `<div class="side-sort">${modes}${FILE_SORTS.map((k) => {
     const title = t('side.sort.' + k);
     return `<button type="button" data-act="file-sort" data-k="${k}" class="${sort.key === k ? 'on' : ''}" title="${esc(t('side.sort', { col: title }))}">${title}${sort.key === k ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`;
   }).join('')}</div>`;
   // Show proposals separately from completed strings.
   const plus = (n) => (n ? `<span class="vcount" title="${esc(t('side.votingTitle', { n }))}">◆ ${n}</span> ` : '');
   const all = `<a href="${href(slug, lang, { ...params, file: '', page: 1 })}" class="${params.file ? '' : 'on'}"><span class="fname">${t('side.all')}</span><small>${plus(st.voting)}${progress(st, getLocale()).ready}/${st.total}</small></a>`;
-  const rows = sortFiles(files)
-    .map((f) => {
-      const i = f.file.lastIndexOf('/');
-      const dir = i >= 0 ? f.file.slice(0, i + 1) : '';
-      const { ready, percent: p, proposals: pv, label } = progress(f, getLocale());
-      const title = f.file + ' · ' + t('side.sort.done') + ' ' + label + (f.voting ? t('side.fileVoting', { n: f.voting }) : '');
-      return `<a href="${href(slug, lang, { ...params, file: f.file, page: 1 })}" class="${f.file === params.file ? 'on' : ''}" title="${esc(title)}"><span class="fname">${dir ? `<span class="dir">${esc(dir)}</span>` : ''}${esc(f.file.slice(i + 1))}</span><small class="${ready === f.total ? 'done' : ''}">${plus(f.voting)}${ready}/${f.total}</small><i class="fbar" style="width:${p}%"></i>${pv ? `<i class="fbar vbar" style="left:${p}%;width:${pv}%"></i>` : ''}</a>`;
-    })
-    .join('');
-  return head + all + rows;
+  const row = f => {
+    const { name, directory } = fileParts(f.file);
+    const { ready, percent, proposals } = progress(f, getLocale());
+    const selected = (params.file || state.linkedFile) === f.file;
+    return `<a href="${href(slug, lang, { ...params, file: f.file, page: 1 })}" class="file-row${selected ? ' on' : ''}" title="${esc(f.file)}">
+      <span class="fname">${esc(name)}</span>
+      ${tree ? '' : `<span class="dir">${esc(directory || '/')}</span>`}
+      <small class="${ready === f.total ? 'done' : ''}">${plus(f.voting)}${ready}/${f.total}</small>
+      <i class="fbar" style="width:${percent}%"></i><i class="fbar vbar" style="left:${percent}%;width:${proposals}%"></i></a>`;
+  };
+  const branch = (node, parent = '') => {
+    const folders = [...node.folders].sort(([a],[b]) => a.localeCompare(b, getLocale(), { numeric: true }));
+    return folders.map(([name, child]) => {
+      const path = parent + name + '/';
+      const open = (params.file || state.linkedFile || '').startsWith(path) || store.get('folder:' + slug + ':' + path);
+      return `<details data-folder="${esc(path)}"${open ? ' open' : ''}><summary title="${esc(path)}">${esc(name)}</summary>${branch(child, path)}</details>`;
+    }).join('') + node.files.map(row).join('');
+  };
+  const sorted = sortFiles(files);
+  const content = tree ? branch(fileTree(sorted)) :
+    `<div class="file-head"><span>${t('side.sort.name')}</span><span>${t('side.path')}</span><span>${t('side.sort.done')}</span></div>${sorted.map(row).join('')}`;
+  return `<div class="file-top">${head}${all}</div><div class="${tree ? 'file-tree' : 'file-table'}">${content}</div>`;
 }
 
+document.addEventListener('toggle', e => {
+  const path = e.target.dataset?.folder;
+  if (path && state?.slug && e.target.isConnected) store.set('folder:' + state.slug + ':' + path, e.target.open ? '1' : null);
+}, true);
+
 document.addEventListener('click', (e) => {
+  const mode = e.target.closest('[data-file-view]');
+  if (mode && state?.files) {
+    store.set('file-view:' + state.slug, mode.dataset.fileView);
+    const panel = mode.closest('.side');
+    panel.innerHTML = renderSide(state.files, state.st);
+    panel.scrollTop = 0;
+    panel.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
+    return;
+  }
   const toggle = e.target.closest('[data-files-toggle]');
   if (toggle) {
     const panel = document.getElementById('file-panel');

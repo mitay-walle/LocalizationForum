@@ -74,6 +74,9 @@ export default {
 
   'side.all': '全部文件',
   'side.sort': '按“{col}”排序',
+  'side.table': '表格',
+  'side.tree': '文件夹树',
+  'side.path': '路径',
   'side.sort.name': '名称',
   'side.sort.done': '完成度',
   'side.sort.total': '条数',

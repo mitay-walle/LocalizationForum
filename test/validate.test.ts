@@ -65,3 +65,11 @@ describe('ZanZarah', () => {
       expect(check(a, b || 'текст').length).toBeGreaterThan(0);
   });
 });
+
+it('scopes configurable rules to matching keys', () => {
+  const rules = [{ keyPattern: '[rR]eportString$', pattern: '[.]$', message: 'Final period' }];
+  const check = (key: string) => validateVariant('Text', 'Text.', rules, 'rimworld', [], key);
+  expect(check('Job.reportString')).toEqual([{ level: 'warn', message: 'Final period' }]);
+  expect(check('Job.description')).toEqual([]);
+  expect(check('')).toEqual([]);
+});

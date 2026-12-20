@@ -74,6 +74,9 @@ export default {
 
   'side.all': 'Alle Dateien',
   'side.sort': 'Nach „{col}“ sortieren',
+  'side.table': 'Tabelle',
+  'side.tree': 'Ordnerbaum',
+  'side.path': 'Pfad',
   'side.sort.name': 'Name',
   'side.sort.done': 'Fertig',
   'side.sort.total': 'Zeilen',

@@ -169,6 +169,9 @@ export default {
   // File sidebar
   'side.all': 'Все файлы',
   'side.sort': 'Сортировать по колонке «{col}»',
+  'side.table': 'Таблица',
+  'side.tree': 'Дерево папок',
+  'side.path': 'Путь',
   'side.sort.name': 'Имя',
   'side.sort.done': 'Готово',
   'side.sort.total': 'Строк',
@@ -291,7 +294,7 @@ export default {
   'set.modAssigned': 'Модератор назначен',
   'set.modRemoved': 'Права сняты',
   'set.rules': 'Правила проверки вариантов',
-  'set.rulesHelp': 'Для каждого языка — список регулярных выражений. Совпадение даёт предупреждение (warn) или запрещает отправку (error).',
+  'set.rulesHelp': 'Для каждого языка — список регулярных выражений. Совпадение даёт предупреждение (warn) или запрещает отправку (error). Поле keyPattern ограничивает проверку ключами, подходящими под регулярное выражение.',
   'set.rulesSave': 'Сохранить правила',
   'set.rulesSaved': 'Правила сохранены',
   'set.notJson': 'Это не JSON: {error}',

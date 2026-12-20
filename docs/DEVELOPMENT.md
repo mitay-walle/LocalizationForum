@@ -70,6 +70,12 @@ An approval records the original's hash. Changing that original makes the approv
 
 ### Validation
 
+Game settings accept an array of rules per target language. Each rule matches the proposed text with `pattern` and optional `flags`. Set `keyPattern` to run the check only for matching keys. The key expression uses Unicode mode. Use `warn` for contextual advice and `error` to block submission.
+
+```json
+{"ru":[{"keyPattern":"\\.[rR]eportString$","pattern":"\\.$","level":"warn","message":"Remove the final period from reportString."}]}
+```
+
 The ZanZarah parser handles flat `strings.*` and `dialogue.*` JSON keys. Formatting markers, sprite references and `~` breaks can produce warnings. Missing required placeholders and malformed control sequences can block a proposal. Percentages such as `80% slower` remain ordinary text. Preserve printf tokens such as `%s`. Labels such as `<free>` and `<new key>` can be translated. See [validation rules](../src/validate.ts) and [tests](../test/validate.test.ts).
 
 ## Glossary packages

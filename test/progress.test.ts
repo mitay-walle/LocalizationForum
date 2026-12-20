@@ -20,3 +20,13 @@ it('recognizes site logos by hostname', () => {
   expect(brandPath('https://store.steampowered.com/app/294100/')).not.toBe(github);
   expect(brandPath('https://othergithub.com')).toBeNull();
 });
+
+import { fileParts, fileTree } from '../site/file-tree.js';
+
+it('keeps duplicate filenames separate and preserves root files and sort order', () => {
+  const list = ['Root.xml', 'Core/Keyed/Jobs.xml', 'Royalty/Keyed/Jobs.xml'].map(file => ({ file }));
+  const root = fileTree(list);
+  expect(root.files).toEqual([list[0]]);
+  expect(fileParts(list[1].file)).toEqual({ name: 'Jobs.xml', directory: 'Core/Keyed' });
+  expect(root.folders.get('Royalty').folders.get('Keyed').files).toEqual([list[2]]);
+});

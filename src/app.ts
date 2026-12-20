@@ -965,6 +965,11 @@ app.post('/games/:slug/settings', async (c) => {
       if (!Array.isArray(list)) fail(400, `rules.${lang} must be an array`);
       for (const r of list) {
         if (typeof r?.pattern !== 'string' || typeof r?.message !== 'string') fail(400, `Each rule in rules.${lang} needs a pattern and a message`);
+        if (r.keyPattern !== undefined) {
+          if (typeof r.keyPattern !== 'string') fail(400, 'keyPattern must be a string');
+          try { new RegExp(r.keyPattern, 'u'); }
+          catch { fail(400, `Invalid keyPattern in rules.${lang}: ${r.keyPattern}`); }
+        }
         try {
           new RegExp(r.pattern, r.flags ?? 'u');
         } catch {

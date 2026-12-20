@@ -74,6 +74,9 @@ export default {
 
   'side.all': 'Wszystkie pliki',
   'side.sort': 'Sortuj według „{col}”',
+  'side.table': 'Tabela',
+  'side.tree': 'Drzewo folderów',
+  'side.path': 'Ścieżka',
   'side.sort.name': 'Nazwa',
   'side.sort.done': 'Gotowe',
   'side.sort.total': 'Tekstów',

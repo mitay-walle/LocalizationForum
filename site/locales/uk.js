@@ -74,6 +74,9 @@ export default {
 
   'side.all': 'Усі файли',
   'side.sort': 'Сортувати за колонкою «{col}»',
+  'side.table': 'Таблиця',
+  'side.tree': 'Дерево папок',
+  'side.path': 'Шлях',
   'side.sort.name': 'Ім’я',
   'side.sort.done': 'Готово',
   'side.sort.total': 'Рядків',

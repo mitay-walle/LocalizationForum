@@ -74,6 +74,9 @@ export default {
 
   'side.all': 'Tous les fichiers',
   'side.sort': 'Trier par « {col} »',
+  'side.table': 'Tableau',
+  'side.tree': 'Arborescence',
+  'side.path': 'Chemin',
   'side.sort.name': 'Nom',
   'side.sort.done': 'Fait',
   'side.sort.total': 'Chaînes',

@@ -5,6 +5,7 @@
 
 export interface Rule {
   pattern: string;
+  keyPattern?: string;
   flags?: string;
   message: string;
   level?: 'error' | 'warn';
@@ -82,11 +83,12 @@ export function checkPlaceholders(source: string, translation: string, zan = fal
   return issues;
 }
 
-export function checkRules(translation: string, rules: Rule[] = []): Issue[] {
+export function checkRules(translation: string, rules: Rule[] = [], key = ''): Issue[] {
   const issues: Issue[] = [];
   for (const r of rules) {
     let re: RegExp;
     try {
+      if (r.keyPattern && !new RegExp(r.keyPattern, 'u').test(key)) continue;
       re = new RegExp(r.pattern, r.flags ?? 'u');
     } catch {
       continue; // Ignore malformed rules so one bad expression cannot block submissions.
@@ -100,7 +102,7 @@ export function validateVariant(source: string, translation: string, rules: Rule
   const text = translation;
   if (!text.trim()) return [{ level: 'error', message: 'Translation is empty' }];
   if (text.length > 10000) return [{ level: 'error', message: 'Translation is too long' }];
-  const issues = [...checkPlaceholders(source, text, format === 'zanzarah', markup, key), ...checkRules(text, rules)];
+  const issues = [...checkPlaceholders(source, text, format === 'zanzarah', markup, key), ...checkRules(text, rules, key)];
   if (text !== text.trim()) issues.push({ level: 'warn', message: 'Leading or trailing whitespace' });
   return issues;
 }
