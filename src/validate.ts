@@ -102,7 +102,10 @@ export function validateVariant(source: string, translation: string, rules: Rule
   const text = translation;
   if (!text.trim()) return [{ level: 'error', message: 'Translation is empty' }];
   if (text.length > 10000) return [{ level: 'error', message: 'Translation is too long' }];
-  const issues = [...checkPlaceholders(source, text, format === 'zanzarah', markup, key), ...checkRules(text, rules, key)];
+  // RimWorld jobs accept bare targets and braced targets inside lookup expressions.
+  const normalize = (s: string) => format === 'rimworld' && /[rR]eportString$/.test(key)
+    ? s.replace(/(?<![\w{])Target[A-C]\b/g, '{$&}') : s;
+  const issues = [...checkPlaceholders(normalize(source), normalize(text), format === 'zanzarah', markup, key), ...checkRules(text, rules, key)];
   if (text !== text.trim()) issues.push({ level: 'warn', message: 'Leading or trailing whitespace' });
   return issues;
 }

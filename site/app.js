@@ -1869,7 +1869,6 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         <h2>${t('orig.title')} ${helpTip(t('orig.help', { days: 30 }))}</h2>
         <div class="orig-tools">
           <input type="search" name="q" placeholder="${esc(t('orig.filter'))}" aria-label="${esc(t('orig.filter'))}" autocomplete="off">
-          <div class="side-sort orig-sort"></div>
         </div>
         <div data-orig><p class="muted">${t('app.loading')}</p></div>
         <div class="orig-confirm" hidden></div>
@@ -2192,21 +2191,30 @@ async function renderSettings(slug, q = new URLSearchParams()) {
   const sizeFmt = (n) =>
     n < 1024 ? new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'byte' }).format(n)
       : new Intl.NumberFormat(getLocale(), { style: 'unit', unit: n < 1048576 ? 'kilobyte' : 'megabyte', maximumFractionDigits: 1 }).format(n / (n < 1048576 ? 1024 : 1048576));
-  const ORIG_SORTS = ['name', 'size', 'strings'];
+  const formatLabel = f => f.format ? formatTitle(formats, f.format) : '—';
+  const encodingLabel = f => f.data || f.encoding === 'binary' ? '—' : f.encoding;
+  const collator = new Intl.Collator(getLocale(), { numeric: true, sensitivity: 'base' });
   const origVisible = () => {
     const q = orig.q.toLowerCase();
     const k = orig.sort.dir === 'asc' ? 1 : -1;
-    const val = (f) => (orig.sort.key === 'name' ? f.path.toLowerCase() : f[orig.sort.key]);
+    const { key } = orig.sort;
+    const val = f => {
+      if (key === 'name') return fileParts(f.path).name;
+      if (key === 'path') return fileParts(f.path).directory;
+      if (key === 'format') return formatLabel(f);
+      if (key === 'encoding') return encodingLabel(f);
+      return f[key];
+    };
     return orig.files
-      .filter((f) => !q || f.path.toLowerCase().includes(q) || String(f.format).toLowerCase().includes(q))
-      .sort((a, b) => (val(a) < val(b) ? -k : val(a) > val(b) ? k : a.path.localeCompare(b.path, undefined, { numeric: true })));
+      .filter(f => !q || [f.path, f.format, formatLabel(f), encodingLabel(f)].some(v => String(v).toLowerCase().includes(q)))
+      .sort((a,b) => k * (key === 'size' || key === 'strings' ? val(a) - val(b) : collator.compare(val(a), val(b))) || collator.compare(a.path,b.path));
   };
   const renderOrig = () => {
-    of.querySelector('.orig-sort').innerHTML = ORIG_SORTS.map((k) => {
-      const title = t('orig.sort.' + k);
-      const on = orig.sort.key === k;
-      return `<button type="button" data-orig-sort="${k}" class="${on ? 'on' : ''}" title="${esc(t('side.sort', { col: title }))}">${title}${on ? (orig.sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`;
-    }).join('');
+    const col = (key, label, cls = '') => {
+      const title = t(label);
+      const dir = orig.sort.key === key ? orig.sort.dir : '';
+      return `<th scope="col" class="${cls}" aria-sort="${dir === 'asc' ? 'ascending' : dir ? 'descending' : 'none'}"><button type="button" data-orig-sort="${key}" title="${esc(t('side.sort', { col: title }))}">${esc(title)}${dir === 'asc' ? ' ↑' : dir ? ' ↓' : ''}</button></th>`;
+    };
     const list = origVisible();
     for (const p of [...orig.sel]) if (!orig.files.some((f) => f.path === p)) orig.sel.delete(p);
     const allOn = list.length > 0 && list.every((f) => orig.sel.has(f.path));
@@ -2215,16 +2223,17 @@ async function renderSettings(slug, q = new URLSearchParams()) {
       : !list.length
         ? `<p class="muted">${t('orig.noMatch')}</p>`
         : `<div class="orig-scroll"><table class="fmap-table orig-table">
-          <thead><tr><th><input type="checkbox" data-orig-all ${allOn ? 'checked' : ''} aria-label="${esc(t('orig.selectAll'))}"></th><th>${t('orig.sort.name')}</th><th class="orig-fmt">${t('fmap.format')}</th><th class="orig-enc">${t('orig.colEnc')}</th><th class="num">${t('orig.sort.size')}</th><th class="num">${t('orig.sort.strings')}</th><th></th></tr></thead>
+          <thead><tr><th><input type="checkbox" data-orig-all ${allOn ? 'checked' : ''} aria-label="${esc(t('orig.selectAll'))}"></th>${col('name','orig.sort.name')}${col('path','side.path','orig-dir')}${col('format','fmap.format','orig-fmt')}${col('encoding','orig.colEnc','orig-enc')}${col('size','orig.sort.size','num orig-size')}${col('strings','orig.sort.strings','num')}<th></th></tr></thead>
           <tbody>${list
             .map((f) => {
               const i = f.path.lastIndexOf('/');
               return `<tr data-path="${esc(f.path)}">
                 <td><input type="checkbox" data-orig-pick ${orig.sel.has(f.path) ? 'checked' : ''} aria-label="${esc(f.path)}"></td>
-                <td class="orig-path" title="${esc(f.path)}"><span>${esc(f.path.slice(i + 1))}</span>${i >= 0 ? `<span class="dir">${esc(f.path.slice(0,i))}</span>` : ''}</td>
-                <td class="orig-fmt" title="${esc(f.format ? formatTitle(formats, f.format) : '—')}">${esc(f.format || '—')}</td>
-                <td class="orig-enc mono">${f.data || f.encoding === 'binary' ? '—' : esc(f.encoding)}</td>
-                <td class="num">${sizeFmt(f.size)}</td>
+                <td class="orig-path" title="${esc(f.path)}">${esc(f.path.slice(i + 1))}</td>
+                <td class="orig-dir" title="${esc(f.path)}">${esc(i >= 0 ? f.path.slice(0,i) : '/')}</td>
+                <td class="orig-fmt" title="${esc(formatLabel(f))}">${esc(formatLabel(f))}</td>
+                <td class="orig-enc mono">${esc(encodingLabel(f))}</td>
+                <td class="num orig-size">${sizeFmt(f.size)}</td>
                 <td class="num">${f.strings}</td>
                 <td class="orig-act">${icon(t('orig.download'),download,'type="button" data-orig-dl','button')}${settingsButton('orig.delete','remove','type="button" data-orig-del',false)}</td>
               </tr>`;
@@ -2328,8 +2337,10 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     const sortBtn = e.target.closest('[data-orig-sort]');
     if (sortBtn) {
       const k = sortBtn.dataset.origSort;
-      orig.sort = orig.sort.key === k ? { key: k, dir: orig.sort.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: k === 'name' ? 'asc' : 'desc' };
-      return renderOrig();
+      orig.sort = orig.sort.key === k ? { key: k, dir: orig.sort.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: ['size','strings'].includes(k) ? 'desc' : 'asc' };
+      renderOrig();
+      of.querySelector(`[data-orig-sort="${k}"]`)?.focus({ preventScroll: true });
+      return;
     }
     const path = e.target.closest('[data-path]')?.dataset.path;
     try {

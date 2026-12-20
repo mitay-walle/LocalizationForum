@@ -73,3 +73,12 @@ it('scopes configurable rules to matching keys', () => {
   expect(check('Job.description')).toEqual([]);
   expect(check('')).toEqual([]);
 });
+
+it('recognizes bare job targets only for RimWorld report strings', () => {
+  const check = (text: string, key = 'Maintain.reportString') =>
+    validateVariant('maintaining TargetA.', text, [], 'rimworld', [], key);
+  expect(check('обслуживает {lookup: {TargetA}; Case; 3}')).toEqual([]);
+  expect(check('обслуживает TargetA')).toEqual([]);
+  expect(check('обслуживает {TargetB}')).toHaveLength(2);
+  expect(check('обслуживает {TargetA}', 'Maintain.label')).toHaveLength(1);
+});
