@@ -402,6 +402,10 @@ const stageChip = (id) => { const [k, title, d] = stageInfo(id); return `<span c
 const icon = (label, path, attrs, tag = 'a') =>
     `<${tag} class="tool-icon" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></${tag}>`;
 const download = 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5';
+const releaseTag = 'M3 3h9l9 9-9 9-9-9zM7 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0';
+const publish = 'M8 14l-2-2C9 6 14 2 22 2c0 8-4 13-10 16l-2-2M6 12H2l3-5 5-1M12 18v4l5-3 1-5M8 16l-5 5m0-4-1 2m5 2-2 1M14 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0';
+const newRevision = 'M5 2h9l5 5v15H5zM14 2v6h5M9 15h6m-3-3v6';
+const hideLanguage = 'M3 3l18 18M9 5.5Q10 5 12 5c6 0 10 7 10 7s-1 2-3 4M6 7C3 9 2 12 2 12s4 7 10 7q3 0 5-2M10 10a3 3 0 0 0 4 4';
 const book = 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15';
 const sliders = 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z';
 
@@ -930,7 +934,7 @@ function renderStageBanner(info, canMod) {
 
 function revisionButton(slug, lang, count, stage, compact = false) {
   const attrs = `type="button" data-rev-open data-slug="${esc(slug)}" data-lang="${esc(lang)}" data-count="${count}" data-stage="${esc(stage)}"`;
-  return compact ? icon(t('rev.new'), 'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2', attrs, 'button')
+  return compact ? icon(t('rev.new'), newRevision, attrs, 'button')
     : `<button class="btn small" ${attrs}>${t('rev.new')}</button>`;
 }
 
@@ -2750,15 +2754,17 @@ async function renderOverview(slug) {
       const p = pct(st.approved, st.total);
       return `<div class="ov-lang" data-lang="${esc(l)}" data-rev-host>
         <span class="ov-name"><a href="${href(slug, l)}" title="${esc(langName(l))} · ${esc(l)}${canManage ? ' · ' + esc(t('enc.output', { enc: game.encodings?.[l] || game.source_encoding || 'utf-8' })) : ''}"><b>${esc(langName(l))}</b></a></span>
-        <span class="ov-progress"><span class="bar"><i style="width:${p}%"></i></span><span class="pct">${p}%</span></span>
-        <span class="ov-count muted">${st.approved}/${st.total}${st.voting ? ` <span class="vcount" title="${esc(t('ov.withVariants', { n: st.voting }))}">+${st.voting}</span>` : ''}</span>
+        <span class="ov-progress">
+          <span class="ov-numbers"><span class="pct">${p}%</span> <span class="ov-count muted">${st.approved}/${st.total}${st.voting ? ` <span class="vcount" title="${esc(t('ov.withVariants', { n: st.voting }))}">+${st.voting}</span>` : ''}</span></span>
+          <span class="bar"><i style="width:${p}%"></i></span>
+        </span>
         <span class="ov-stage">${stageChip(status?.[l]?.status)}<small class="rev-label">${t('rev.label', { n: status?.[l]?.revision ?? 1 })}</small></span>
         <span class="ov-actions">
           <a class="btn small primary" href="${href(slug, l)}">${t('ov.translate')}</a>
-          ${gh ? icon(t('ov.downloadTitle', { lang: langName(l) }), download, `href="${esc(gh)}/releases?q=${encodeURIComponent(l + '-')}&expanded=true" target="_blank" rel="noopener"`) : ''}
-          ${canManage && game.repo ? icon(t('pub.publishLangTitle', { lang: langName(l) }), 'M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5', `href="#/g/${encodeURIComponent(slug)}/settings?publish=${encodeURIComponent(l)}"`) : ''}
+          ${gh ? icon(t('ov.downloadTitle', { lang: langName(l) }), releaseTag, `href="${esc(gh)}/releases?q=${encodeURIComponent(l + '-')}&expanded=true" target="_blank" rel="noopener"`) : ''}
+          ${canManage && game.repo ? icon(t('pub.publishLangTitle', { lang: langName(l) }), publish, `href="#/g/${encodeURIComponent(slug)}/settings?publish=${encodeURIComponent(l)}"`) : ''}
           ${moderates?.[l] && !snapshot.on ? revisionButton(slug, l, st.approved + (st.stale ?? 0), status?.[l]?.status || 'open', true) : ''}
-          ${canManage ? icon(t('lp.remove', { lang: langName(l) }), 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7', `type="button" data-ov-remove="${esc(l)}"`, 'button') : ''}
+          ${canManage ? icon(t('ov.hideLanguage', { lang: langName(l) }), hideLanguage, `type="button" data-ov-remove="${esc(l)}"`, 'button') : ''}
         </span>
         <div class="ov-confirm" hidden></div>
         <div class="rev-box" hidden></div>
@@ -2785,7 +2791,7 @@ async function renderOverview(slug) {
             ${icon(t('gl.title'), book, `href="#/g/${encodeURIComponent(slug)}/glossary"`)}
             ${(game.links || []).map(linkBtn).join('')}
             ${gh ? icon(t('ov.github'), repo, `href="${esc(gh)}" target="_blank" rel="noopener"`) +
-              icon(t('ov.releases'), download, `href="${esc(gh)}/releases" target="_blank" rel="noopener"`) : ''}
+              icon(t('ov.releases'), releaseTag, `href="${esc(gh)}/releases" target="_blank" rel="noopener"`) : ''}
             ${canManage ? icon(t('game.settings'), sliders, `href="#/g/${encodeURIComponent(slug)}/settings"`) : ''}
           </div>
         </div>

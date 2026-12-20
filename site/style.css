@@ -371,17 +371,19 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .hero-heading .actions, .ov-lang .ov-actions { gap: 4px; }
 .hero-heading .tool-icon, .ov-actions .tool-icon { background: var(--field); }
 .hero-heading .tool-icon:hover, .ov-actions .tool-icon:hover { background: var(--accent-soft); color: var(--accent); }
-.ov-actions [data-ov-remove]:hover { color: var(--bad); background: var(--bad-soft); }
+.ov-actions [data-ov-remove] { margin-left: 6px; color: var(--muted); }
 .ov-details summary, .ov-addlang summary { width: fit-content; color: var(--accent); cursor: pointer; font-size: .87rem; }
 .ov-details[open] summary, .ov-addlang[open] summary { margin-bottom: 8px; }
 .ov-addlang summary { list-style: none; }
 .hero-desc { white-space: pre-line; }
 .ov-langs { margin-bottom: 24px; }
-.ov-lang { display: grid; grid-template-columns: minmax(140px, 1.2fr) minmax(120px, 1fr) auto auto auto; gap: 8px 16px; align-items: center; padding: 10px 0; }
+.ov-lang { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(180px, 1.4fr) auto auto; gap: 8px 16px; align-items: center; padding: 10px 0; }
 .ov-lang + .ov-lang { box-shadow: 0 -1px 0 var(--sep); }
 .ov-name { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
-.ov-progress { display: grid; grid-template-columns: 1fr 44px; gap: 8px; align-items: center; }
-.ov-count { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.93rem; }
+.ov-progress { display: grid; min-width: 0; gap: 5px; }
+.ov-numbers { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+.ov-numbers .pct { color: var(--ink); font-weight: 600; }
+.ov-count { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; font-size: 0.93rem; }
 .ov-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 .ov-actions .link { font-size: 1.15rem; padding: 0 4px; }
 .ov-confirm { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--bad-soft); color: var(--bad); padding: 8px 12px; }
@@ -413,6 +415,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 @media (max-width: 1080px) {
   .game-hero { grid-template-columns: minmax(0, 1fr); }
   .ov-lang { grid-template-columns: minmax(0, 1fr) auto; }
+  .ov-stage { grid-column: 2; grid-row: 1; }
   .ov-progress, .ov-actions { grid-column: 1 / -1; }
   .ov-actions { justify-content: flex-start; }
 }

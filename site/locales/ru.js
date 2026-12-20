@@ -455,6 +455,7 @@ export default {
   "ov.noLanguages": "Языков перевода пока нет.",
   "ov.addLang": "+ Добавить язык",
   "ov.langAdded": "Язык «{lang}» добавлен",
+  "ov.hideLanguage": "Скрыть язык «{lang}»",
   "ov.removeConfirm": "Убрать язык «{lang}»? Утверждено строк: {approved}, с вариантами: {voting}. Переводы сохранятся, но будут скрыты.",
   "ov.removeYes": "Убрать",
   "ov.langRemoved": "Язык «{lang}» убран",

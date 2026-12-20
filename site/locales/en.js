@@ -438,6 +438,7 @@ export default {
   "ov.noLanguages": "No translation languages yet.",
   "ov.addLang": "+ Add language",
   "ov.langAdded": "Language “{lang}” added",
+  "ov.hideLanguage": "Hide language “{lang}”",
   "ov.removeConfirm": "Remove “{lang}”? Approved strings: {approved}, with variants: {voting}. Translations are kept but hidden.",
   "ov.removeYes": "Remove",
   "ov.langRemoved": "Language “{lang}” removed",
