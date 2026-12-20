@@ -263,7 +263,14 @@ app.get('/games', async (c) => {
       (select count(*)::int from strings s where s.game_id = g.id and not s.removed) as total,
       coalesce((select jsonb_object_agg(lang, n) from (
         select a.lang, count(*)::int as n from approved a join strings s on s.id = a.string_id
-        where s.game_id = g.id and not s.removed group by a.lang) t), '{}') as approved,
+        where s.game_id = g.id and not s.removed and a.source_hash = s.source_hash group by a.lang) t), '{}') as approved,
+      coalesce((select jsonb_object_agg(lang, counts) from (
+        select v.lang, jsonb_build_object('voting', count(distinct s.id),
+          'review', count(distinct s.id) filter (where a.source_hash = s.source_hash)) as counts
+        from variants v join strings s on s.id = v.string_id
+        left join approved a on a.string_id = s.id and a.lang = v.lang
+        where s.game_id = g.id and not s.removed and v.text is distinct from a.text
+        group by v.lang) t), '{}') as proposals,
       coalesce((select jsonb_object_agg(ls.lang, ls.status) from language_status ls where ls.game_id = g.id), '{}') as status
     from games g order by g.title`;
   return c.json({ games: rows });
@@ -307,6 +314,7 @@ app.get('/games/:slug', async (c) => {
       count(*) filter (where a.string_id is not null and a.source_hash = s.source_hash)::int as approved,
       count(*) filter (where a.string_id is not null and a.source_hash <> s.source_hash)::int as stale,
       count(*) filter (where ${hasAlternative()})::int as voting,
+      count(*) filter (where a.source_hash = s.source_hash and ${hasAlternative()})::int as review,
       ${g.slug === 'rimworld' ? sql`count(*) filter (where ${hasAlternative(undefined, true)})::int as wip,` : sql``}
       count(*)::int as total
     from unnest(${g.languages}::text[]) as l(lang)
@@ -332,10 +340,9 @@ app.get('/games/:slug/files', async (c) => {
   const g = await gameBySlug(c.req.param('slug'));
   const lang = checkLang(g, c.req.query('lang'));
   const files = await db()`
-    select s.file, count(*)::int as total, count(a.string_id)::int as approved,
+    select s.file, count(*)::int as total, count(*) filter (where a.source_hash = s.source_hash)::int as approved,
       count(*) filter (where ${hasAlternative(lang)})::int as voting,
-      count(*) filter (where a.string_id is null and exists (
-        select 1 from variants v where v.string_id = s.id and v.lang = ${lang}))::int as pending
+      count(*) filter (where a.source_hash = s.source_hash and ${hasAlternative(lang)})::int as review
     from strings s left join approved a on a.string_id = s.id and a.lang = ${lang}
     where s.game_id = ${g.id} and not s.removed
     group by s.file order by s.file`;

@@ -143,7 +143,8 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .lang-row b { display: block; font-size: .9rem; font-weight: 500; overflow-wrap: anywhere; }
 .lang-row .stage { white-space: normal; }
 
-.bar { height: 6px; background: var(--field); overflow: hidden; }
+.bar { display: flex; height: 6px; background: var(--field); overflow: hidden; }
+.bar i + i { background: var(--voting); }
 .bar i { display: block; height: 100%; background: var(--accent); }
 .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.87rem; }
 
@@ -178,6 +179,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .tool-icon:hover { background: var(--accent-soft); color: var(--accent); }
 .tool-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .tool-icon svg { pointer-events: none; }
+.tool-icon[data-brand] svg { fill: currentColor; stroke: none; }
 .stage-tools, .stage-tools [role=group] { display: flex; align-items: center; gap: 3px; }
 .stage-tools { flex-wrap: wrap; }
 .stage-tools .rev-label { margin-left: 8px; }

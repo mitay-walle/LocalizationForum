@@ -1,3 +1,5 @@
+import { brandPath } from './brands.js';
+import { progress } from './progress.js';
 import { fieldDrafts } from './field-drafts.js';
 import { selectedSource, setupTooltips, termRanges } from './source-view.js';
 import { glossaryTabs, richPanel, setupExamples, renderAssets } from './rich-panel.js';
@@ -37,7 +39,6 @@ let me = null;
 
 // Utilities
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const pct = (a, b) => (b ? Math.floor((a / b) * 100) : 0);
 // Target language names are independent of the interface locale.
 // Common target languages for the picker.
 const LANG_NAMES = {
@@ -397,7 +398,7 @@ async function renderHome() {
       <div class="hero-heading">
         <h2><a class="card-link" href="#/g/${encodeURIComponent(g.slug)}">${esc(g.title)}</a></h2>
         ${gh ? `<div class="actions">
-          ${icon(t('ov.github'), repo, `href="${gh}" target="_blank" rel="noopener"`)}
+          ${siteLink(t('ov.github'), gh)}
           ${icon(t('ov.releases'), releaseTag, `href="${gh}/releases" target="_blank" rel="noopener"`)}
         </div>` : ''}
       </div>
@@ -407,11 +408,11 @@ async function renderHome() {
         ${stages.size === 1 ? stageChip([...stages][0]) : ''}
       </div>
       <div class="langs">${g.languages.map(l => {
-        const p = pct(g.approved[l] || 0, g.total);
+        const p = progress({ total: g.total, approved: g.approved[l] || 0, ...g.proposals?.[l] }, getLocale());
         return `<a class="lang-row" href="${href(g.slug, l)}" title="${esc(langName(l))}">
           <span><b>${esc(displayLanguage(l))}</b>${stages.size > 1 ? stageChip(g.status?.[l]) : ''}</span>
-          <span class="pct">${p}%</span>
-          <span class="bar"><i style="width:${p}%"></i></span>
+          <span class="pct" title="${esc(t('side.sort.done'))}">${p.label}</span>
+          ${progressBar(p)}
         </a>`;
       }).join('')}</div>
     </section>`;
@@ -427,10 +428,16 @@ const stageInfo = (id) => {
 };
 const stageChip = (id) => { const [k, title, d] = stageInfo(id); return `<span class="stage ${k}" title="${esc(d)}">${esc(title)}</span>`; };
 
+const progressBar = p =>
+  `<span class="bar"><i style="width:${p.percent}%"></i><i style="width:${p.proposals}%"></i></span>`;
 const icon = (label, path, attrs, tag = 'a', tip = label) =>
     `<${tag} class="tool-icon" title="${esc(tip)}" aria-label="${esc(label)}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></${tag}>`;
 const download = 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5';
-const repo = 'M7 8v8M17 8c0 5-10 1-10 8M4 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0';
+const siteLink = (label, url) => {
+  const path = brandPath(url);
+  const globe = 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 6-6 14 0 20 6-6 6-14 0-20Z';
+  return icon(label, path || globe, `${path ? 'data-brand ' : ''}href="${esc(url)}" target="_blank" rel="noopener nofollow"`);
+};
 const addIcon = '<svg class="add-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="2"><path d="M2 9h14"/><path d="M9 2v14"/></svg>';
 const releaseTag = 'M3 3h9l9 9-9 9-9-9zM7 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0';
 const publish = 'M8 14l-2-2C9 6 14 2 22 2c0 8-4 13-10 16l-2-2M6 12H2l3-5 5-1M12 18v4l5-3 1-5M8 16l-5 5m0-4-1 2m5 2-2 1M14 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0';
@@ -944,6 +951,7 @@ async function renderGame(slug, lang, q) {
   const settingsHref = `#/g/${encodeURIComponent(slug)}/settings`;
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
   const filters = slug === 'rimworld' ? ['wip', ...FILTERS] : FILTERS;
+  const coverage = progress(st, getLocale());
   const counts = { wip: 0, ...st, all: st.total, untranslated: st.total - st.approved - st.stale };
   const language = (codes, selected, action, label) => codes.length > 1
     ? `<select data-act="${action}" title="${label}" aria-label="${label}">${codes.map(code =>
@@ -963,7 +971,7 @@ async function renderGame(slug, lang, q) {
               <span aria-hidden="true">→</span>
               ${language(game.languages, lang, 'lang', t('game.language'))}
             </div>
-            <b title="${t('game.translated')} · ${st.approved} / ${st.total}">${pct(st.approved, st.total)}%</b>
+            <b title="${t('side.sort.done')} · ${coverage.ready} / ${st.total}">${coverage.label}</b>
             ${renderStageBanner(status?.[lang], canMod)}
             <div class="tool-links">
               ${!st.approved ? '' : !snapshot.on ? icon(t('game.download'), download, `data-act="download" data-slug="${esc(slug)}" data-lang="${esc(lang)}"`, 'button')
@@ -2816,7 +2824,7 @@ const FILE_SORTS = ['name', 'done', 'total'];
 
 function sortFiles(list) {
   const { key = 'name', dir = 'asc' } = uiPrefs.fileSort || {};
-  const val = (f) => (key === 'done' ? (f.total ? f.approved / f.total : 0) : key === 'total' ? f.total : f.file.toLowerCase());
+  const val = (f) => (key === 'done' ? (f.total ? (f.approved - (f.review || 0)) / f.total : 0) : key === 'total' ? f.total : f.file.toLowerCase());
   const k = dir === 'asc' ? 1 : -1;
   return [...list].sort((a, b) => {
     const x = val(a), y = val(b);
@@ -2833,17 +2841,16 @@ function renderSide(files, st) {
     const title = t('side.sort.' + k);
     return `<button type="button" data-act="file-sort" data-k="${k}" class="${sort.key === k ? 'on' : ''}" title="${esc(t('side.sort', { col: title }))}">${title}${sort.key === k ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`;
   }).join('')}</div>`;
-  // +N counts pending strings with variants.
-  const plus = (n) => (n ? `<span class="vcount" title="${esc(t('side.votingTitle', { n }))}">+${n}</span> ` : '');
-  const all = `<a href="${href(slug, lang, { ...params, file: '', page: 1 })}" class="${params.file ? '' : 'on'}"><span class="fname">${t('side.all')}</span><small>${plus(st.voting)}${st.approved}/${st.total}</small></a>`;
+  // Show proposals separately from completed strings.
+  const plus = (n) => (n ? `<span class="vcount" title="${esc(t('side.votingTitle', { n }))}">◆ ${n}</span> ` : '');
+  const all = `<a href="${href(slug, lang, { ...params, file: '', page: 1 })}" class="${params.file ? '' : 'on'}"><span class="fname">${t('side.all')}</span><small>${plus(st.voting)}${progress(st, getLocale()).ready}/${st.total}</small></a>`;
   const rows = sortFiles(files)
     .map((f) => {
       const i = f.file.lastIndexOf('/');
       const dir = i >= 0 ? f.file.slice(0, i + 1) : '';
-      const p = f.total ? Math.round((f.approved / f.total) * 100) : 0;
-      const pv = f.total ? Math.round(((f.pending ?? f.voting ?? 0) / f.total) * 100) : 0;
-      const title = t('side.fileTitle', { file: f.file, p }) + (f.voting ? t('side.fileVoting', { n: f.voting }) : '');
-      return `<a href="${href(slug, lang, { ...params, file: f.file, page: 1 })}" class="${f.file === params.file ? 'on' : ''}" title="${esc(title)}"><span class="fname">${dir ? `<span class="dir">${esc(dir)}</span>` : ''}${esc(f.file.slice(i + 1))}</span><small class="${f.approved === f.total ? 'done' : ''}">${plus(f.voting)}${f.approved}/${f.total}</small><i class="fbar" style="width:${p}%"></i>${pv ? `<i class="fbar vbar" style="left:${p}%;width:${pv}%"></i>` : ''}</a>`;
+      const { ready, percent: p, proposals: pv, label } = progress(f, getLocale());
+      const title = f.file + ' · ' + t('side.sort.done') + ' ' + label + (f.voting ? t('side.fileVoting', { n: f.voting }) : '');
+      return `<a href="${href(slug, lang, { ...params, file: f.file, page: 1 })}" class="${f.file === params.file ? 'on' : ''}" title="${esc(title)}"><span class="fname">${dir ? `<span class="dir">${esc(dir)}</span>` : ''}${esc(f.file.slice(i + 1))}</span><small class="${ready === f.total ? 'done' : ''}">${plus(f.voting)}${ready}/${f.total}</small><i class="fbar" style="width:${p}%"></i>${pv ? `<i class="fbar vbar" style="left:${p}%;width:${pv}%"></i>` : ''}</a>`;
     })
     .join('');
   return head + all + rows;
@@ -2998,20 +3005,18 @@ async function renderOverview(slug) {
   docTitle(game.title);
   crumbs.innerHTML = `${gamesCrumb()} / ${esc(game.title)}`;
   const gh = game.repo ? `https://github.com/${game.repo}` : null;
-  const external = 'M14 3h7v7M21 3 10 14M10 5H4v15h15v-6';
-  const linkBtn = l => icon(l.title || t('link.' + l.kind), external,
-    `href="${esc(l.url)}" target="_blank" rel="noopener nofollow"`);
+  const linkBtn = l => siteLink(l.title || t('link.' + l.kind), l.url);
 
   const rows = game.languages
     .map((l) => {
       const st = stats.find((x) => x.lang === l) || { approved: 0, voting: 0, total: 0 };
-      const p = pct(st.approved, st.total);
+      const p = progress(st, getLocale());
       return `<div class="ov-lang" data-lang="${esc(l)}" data-rev-host>
         <a class="ov-open" href="${href(slug, l)}" aria-label="${esc(displayLanguage(l))}">
           <span class="ov-name" title="${esc(langName(l))} · ${esc(l)}${canManage ? ' · ' + esc(t('enc.output', { enc: game.encodings?.[l] || game.source_encoding || 'utf-8' })) : ''}"><b>${esc(displayLanguage(l))}</b></span>
           <span class="ov-progress">
-            <span class="ov-numbers"><span class="pct">${p}%</span> <span class="ov-count muted">${st.approved}/${st.total}${st.voting ? ` <span class="vcount" title="${esc(t('ov.withVariants', { n: st.voting }))}">+${st.voting}</span>` : ''}</span></span>
-            <span class="bar"><i style="width:${p}%"></i></span>
+            <span class="ov-numbers"><span class="pct" title="${esc(t('side.sort.done'))}">${p.label}</span> <span class="ov-count muted" title="${esc(t('side.sort.done'))}">${p.ready}/${st.total}${st.voting ? ` <span class="vcount" title="${esc(t('ov.withVariants', { n: st.voting }))}">◆ ${st.voting}</span>` : ''}</span></span>
+            ${progressBar(p)}
           </span>
           <span class="ov-stage">${stageChip(status?.[l]?.status)}<small class="rev-label">${t('rev.label', { n: status?.[l]?.revision ?? 1 })}</small></span>
         </a>
@@ -3047,7 +3052,7 @@ async function renderOverview(slug) {
           <div class="actions">
             ${icon(t('gl.title'), book, `href="#/g/${encodeURIComponent(slug)}/glossary"`)}
             ${(game.links || []).map(linkBtn).join('')}
-            ${gh ? icon(t('ov.github'), repo, `href="${esc(gh)}" target="_blank" rel="noopener"`) +
+            ${gh ? siteLink(t('ov.github'), gh) +
               icon(t('ov.releases'), releaseTag, `href="${esc(gh)}/releases" target="_blank" rel="noopener"`) : ''}
             ${canManage ? icon(t('game.settings'), sliders, `href="#/g/${encodeURIComponent(slug)}/settings"`) : ''}
           </div>

@@ -149,7 +149,7 @@ describe.skipIf(!url)('api', async () => {
     expect((await call('POST', `/strings/${list0.id}/approve`, { token: boss, body: { lang: 'ru', text: 'adj->Храбрый' } })).status).toBe(200);
 
     const stats = (await call('GET', '/games/rw')).json.stats;
-    expect(stats).toEqual([{ lang: 'ru', approved: 3, stale: 0, voting: 1, total: 9 }]);
+    expect(stats).toEqual([{ lang: 'ru', approved: 3, stale: 0, voting: 1, review: 1, total: 9 }]);
 
     const exp = (await call('GET', '/games/rw/export?lang=ru')).json;
     expect(exp.translated).toBe(3);
@@ -342,8 +342,10 @@ describe.skipIf(!url)('api', async () => {
     expect((await upload('wip', '<LanguageData><A50>Вариант</A50></LanguageData>')).json.proposed).toBe(1);
     const wip = (await call('GET', root + '/strings?lang=ru&filter=wip')).json;
     expect(wip.total).toBe(1);
-    expect((await call('GET', root)).json.stats[0]).toMatchObject({ wip: 1, voting: 1, approved: 51 });
-    expect((await call('GET', root + '/files?lang=ru')).json.files[0]).toMatchObject({ voting: 1, pending: 0 });
+    const home = (await call('GET', '/games')).json.games.find((g: any) => g.slug === slug);
+    expect(home.proposals.ru).toEqual({ voting: 1, review: 1 });
+    expect((await call('GET', root)).json.stats[0]).toMatchObject({ wip: 1, voting: 1, approved: 51, review: 1 });
+    expect((await call('GET', root + '/files?lang=ru')).json.files[0]).toMatchObject({ voting: 1, review: 1 });
     expect((await call('GET', root + '/strings?lang=ru&filter=voting')).json.strings).toEqual(wip.strings);
     const linked = (await call('GET', root + '/strings?lang=ru&line=' + wip.strings[0].id)).json;
     expect(linked.page).toBe(2);
