@@ -1,3 +1,11 @@
+/** Use a custom cover or the Steam header image. */
+export const coverOf = (g) => {
+  if (g.cover_url) return g.cover_url;
+  const steam = (g.links || []).find((l) => l.kind === 'steam');
+  const m = steam?.url.match(/store\.steampowered\.com\/app\/(\d+)/);
+  return m ? `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${m[1]}/header.jpg` : null;
+};
+
 const fingerprint = text => {
   let hash = 0;
   for (let i = 0; i < text.length; i++) hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
@@ -24,11 +32,17 @@ export function selectionLink(button, mode) {
   return url.href;
 }
 
-export function highlightSelection(root, span) {
+export function selectionBounds(text, span) {
   const match = /^(\d+)-(\d+)-([a-z0-9]+)$/.exec(span);
-  if (!root || !match || fingerprint(root.textContent) !== match[3]) return false;
+  if (!match || fingerprint(text) !== match[3]) return null;
   const start = Number(match[1]), end = Number(match[2]);
-  if (start >= end || end > root.textContent.length) return false;
+  return start < end && end <= text.length ? { start, end } : null;
+}
+
+export function highlightSelection(root, span) {
+  const bounds = root && selectionBounds(root.textContent, span);
+  if (!bounds) return false;
+  const { start, end } = bounds;
   const range = document.createRange();
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let offset = 0;

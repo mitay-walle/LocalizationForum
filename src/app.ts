@@ -1,3 +1,4 @@
+import { previewText, sharePage } from './share.js';
 import { richRules } from './rich.js';
 import { unpackGlossary } from '../site/glossary-package.js';
 import { inflateRawSync } from 'node:zlib';
@@ -347,6 +348,31 @@ app.get('/games/:slug/files', async (c) => {
     where s.game_id = ${g.id} and not s.removed
     group by s.file order by s.file`;
   return c.json({ files });
+});
+
+app.get('/share/:slug/:lang', async c => {
+  const game = await gameBySlug(c.req.param('slug'));
+  const lang = checkLang(game, c.req.param('lang'));
+  const query = new URLSearchParams();
+  for (const key of ['line', 'variant', 'approved', 'source', 'mode', 'span']) {
+    const value = c.req.query(key);
+    if (value) query.set(key, value);
+  }
+  const line = Number(query.get('line'));
+  const variant = Number(query.get('variant'));
+  if (!Number.isSafeInteger(line) || line < 1 || !Number.isSafeInteger(variant) || variant < 0) fail(400, 'Invalid link');
+  const target = '/#/g/' + encodeURIComponent(game.slug) + '/' + encodeURIComponent(lang) + '?' + query;
+  const [row] = await db()`
+    select s.file, s.key, coalesce(nullif(r.text, ''), s.source) as source, a.text as approved, v.text as variant
+    from strings s
+    left join string_sources r on r.string_id = s.id and r.source_hash = s.source_hash and r.lang = ${query.get('source')}
+    left join approved a on a.string_id = s.id and a.lang = ${lang}
+    left join variants v on v.string_id = s.id and v.lang = ${lang} and v.id = ${variant}
+    where s.id = ${line} and s.game_id = ${game.id} and not s.removed`;
+  const value = query.get('approved') === '1' ? row?.approved : variant ? row?.variant : row?.source;
+  if (value == null) return c.redirect(target);
+  const text = previewText(game, row.key, value, query);
+  return c.html(sharePage(game, row.file, text, target, c.req.url));
 });
 
 app.get('/games/:slug/strings', async (c) => {

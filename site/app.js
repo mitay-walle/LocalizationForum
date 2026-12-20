@@ -1,4 +1,4 @@
-import { selectionLink, highlightSelection } from './selection-link.js';
+import { coverOf, selectionLink, highlightSelection } from './selection-link.js';
 import { fileParts, fileTree } from './file-tree.js';
 import { brandPath } from './brands.js';
 import { progress } from './progress.js';
@@ -63,13 +63,6 @@ const langName = (l) => {
   }
 };
 const LANG_CODE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
-/** Use a custom cover or the Steam header image. */
-const coverOf = (g) => {
-  if (g.cover_url) return g.cover_url;
-  const steam = (g.links || []).find((l) => l.kind === 'steam');
-  const m = steam?.url.match(/store\.steampowered\.com\/app\/(\d+)/);
-  return m ? `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${m[1]}/header.jpg` : null;
-};
 const coverImg = (g, cls = 'cover') => {
   const src = coverOf(g);
   return src ? `<img class="${cls}" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
@@ -937,7 +930,7 @@ async function renderGame(slug, lang, q) {
   if (ban || snapshot.on) can.propose = can.vote = can.approve = false; // Read-only snapshot or ban
   installFonts(game.rich_text, assetPath(slug));
   const originals = game.source_languages || [game.source_lang];
-  const preferred = line && q.has('span') && originals.includes(q.get('source')) ? q.get('source') : store.get('source:' + slug);
+  const preferred = line && originals.includes(q.get('source')) ? q.get('source') : store.get('source:' + slug);
   const original = originals.includes(preferred) ? preferred : game.source_lang;
   params.page = data.page;
   state = { slug, lang, game, original, linkedFile: data.strings.find(s => s.id === line)?.file, modes: new Map(), data, params, files: files.files, stage, can, ban, canManage };
@@ -2866,7 +2859,16 @@ document.addEventListener('click', async (e) => {
     try {
       const card = copy.closest('[data-string]');
       const url = card ? selectionLink(copy, state.modes.get(Number(card.dataset.string)) || 'preview') : copy.dataset.copy;
-      await navigator.clipboard.writeText(url);
+      if (card && !snapshot.on) {
+        const [path, query] = new URL(url).hash.slice(1).split('?');
+        const shared = new URL('/api/share/' + path.slice('/g/'.length), location.origin);
+        shared.search = query;
+        const source = copy.closest('.str-src')?.querySelector('.source');
+        if (source) shared.searchParams.set('source', source.lang);
+        await navigator.clipboard.writeText(shared.href);
+      } else {
+        await navigator.clipboard.writeText(url);
+      }
       toast(t('copy.done'));
     } catch {
       toast(t('copy.failed'));
