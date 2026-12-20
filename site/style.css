@@ -211,6 +211,8 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .variant { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 12px; align-items: start; padding: 8px 0; }
 .variant + .variant { box-shadow: 0 -1px 0 var(--sep); }
 .vote { display: flex; flex-direction: column; align-items: center; padding: 3px 0; border: 0; background: transparent; cursor: pointer; line-height: 1.1; font-variant-numeric: tabular-nums; transition: box-shadow 0.15s; }
+.vote::before { content: '▲'; visibility: hidden; }
+.vote:enabled:is(:hover,:focus-visible)::before { visibility: visible; }
 .vote:enabled:is(:hover,:focus-visible) { background: var(--accent-soft); }
 .vote.mine { color: var(--accent); box-shadow: inset 0 -2px currentColor; }
 .vtext { white-space: pre-wrap; word-break: break-word; }

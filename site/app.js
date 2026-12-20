@@ -1172,7 +1172,7 @@ function renderString(s) {
         <div><header class="vmeta">${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${banLink(v.author)}</header>
           <div class="vtext" tabindex="0">${format(v.text)}</div></div>
         <div class="vactions">
-          <button class="vote ${v.mine ? 'mine' : ''}" data-act="vote" data-id="${v.id}" data-mine="${v.mine ? 1 : 0}" title="${esc(voteTitle(v))}" ${canVote ? '' : 'disabled'}>▲<span>${v.votes}</span></button>
+          <button class="vote ${v.mine ? 'mine' : ''}" data-act="vote" data-id="${v.id}" data-mine="${v.mine ? 1 : 0}" title="${esc(voteTitle(v))}" ${canVote ? '' : 'disabled'}><span>${v.votes}</span></button>
           ${mod ? `<button class="variant-icon" aria-label="${t('str.approve')}" title="${t('str.approve')}" data-act="approve" data-id="${s.id}" data-variant="${v.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button>` : ''}
           ${canDelete ? `<button class="variant-icon" aria-label="${t('str.delete')}" data-act="delete" data-id="${v.id}" title="${esc(t('str.deleteTitle'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>` : ''}
         </div>
