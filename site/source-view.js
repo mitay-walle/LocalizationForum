@@ -60,7 +60,7 @@ export function setupTooltips(view, contents) {
   const leave = () => { clearTimeout(timer); timer = setTimeout(hide, 180); };
   for (const event of ['pointerover', 'focusin', 'click']) {
     view.addEventListener(event, e => {
-      const term = e.target.closest('[data-hit], [data-string-key], [data-rich-tip]');
+      const term = e.target.closest('[data-help], [data-hit], [data-string-key], [data-rich-tip]');
       if (term && (event === 'pointerover' || !term.closest('.rich-draft'))) show(term);
     });
   }

@@ -418,8 +418,8 @@ const stageInfo = (id) => {
 };
 const stageChip = (id) => { const [k, title, d] = stageInfo(id); return `<span class="stage ${k}" title="${esc(d)}">${esc(title)}</span>`; };
 
-const icon = (label, path, attrs, tag = 'a') =>
-    `<${tag} class="tool-icon" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></${tag}>`;
+const icon = (label, path, attrs, tag = 'a', tip = label) =>
+    `<${tag} class="tool-icon" title="${esc(tip)}" aria-label="${esc(label)}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></${tag}>`;
 const download = 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5';
 const repo = 'M7 8v8M17 8c0 5-10 1-10 8M4 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M14 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0';
 const addIcon = '<svg class="add-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="2"><path d="M2 9h14"/><path d="M9 2v14"/></svg>';
@@ -910,30 +910,44 @@ async function renderGame(slug, lang, q) {
         ${ban ? renderBanBanner(ban) : ''}
         ${!st.total ? `<div class="empty">${t('game.noStrings')}${canManage ? ' ' + t('game.noStringsUpload', { href: settingsHref }) : ''}</div>` : ''}
         <div class="toolbar">
-          <nav class="tabs">${FILTERS.map((id) => `<a href="${href(slug, lang, { ...params, filter: id, page: 1 })}" class="${params.filter === id ? 'on' : ''}">${t('filter.' + id)} <small>${counts[id]}</small></a>`).join('')}</nav>
+          <nav class="tabs">${FILTERS.map((id) => `<a href="${href(slug, lang, { ...params, filter: id, page: 1 })}" class="${params.filter === id ? 'on' : counts[id] === 0 ? 'zero' : ''}">${t('filter.' + id)} <small>${counts[id]}</small></a>`).join('')}</nav>
           <input class="search" type="search" placeholder="${esc(t('game.search'))}" value="${esc(params.q)}" data-act="search">
         </div>
         ${data.strings.length ? data.strings.map(renderString).join('') : `<div class="empty">${t('game.nothing')}</div>`}
-        ${pages > 1 ? `<div class="pager">
-          ${params.page > 1 ? `<a class="btn" href="${href(slug, lang, { ...params, page: params.page - 1 })}">${t('game.prev')}</a>` : ''}
-          <span class="muted">${params.page} / ${pages}</span>
-          ${params.page < pages ? `<a class="btn" href="${href(slug, lang, { ...params, page: params.page + 1 })}">${t('game.next')}</a>` : ''}
-        </div>` : ''}
+        ${pages > 1 ? renderPager(slug, lang, params, pages) : ''}
       </section>
     </div>`;
 }
 
-document.addEventListener('click', e => {
-  const menu = view.querySelector('.stage-menu[open]');
-  if (menu && (!menu.contains(e.target) || e.target.closest('button'))) menu.open = false;
-});
-document.addEventListener('keydown', e => {
-  const menu = view.querySelector('.stage-menu[open]');
-  if (e.key === 'Escape' && menu) {
-    menu.open = false;
-    menu.querySelector('summary').focus();
+function renderPager(slug, lang, params, pages) {
+  const page = params.page;
+  function link(key, target, symbol) {
+    const title = esc(t('game.' + key));
+    const attrs = `title="${title}" aria-label="${title}"`;
+    return target < 1 || target > pages || target === page
+      ? `<button type="button" disabled ${attrs}>${symbol}</button>`
+      : `<a href="${href(slug, lang, { ...params, page: target })}" ${attrs}>${symbol}</a>`;
   }
+  return `<form class="pager">
+    <div>${link('first', 1, '«')}${pages > 5 ? link('back5', page-5, '−5') : ''}${link('prev', page-1, '‹')}</div>
+    <div><input aria-label="${t('game.page')}" type="number" inputmode="numeric" name="page" min="1" max="${pages}" value="${page}" required>
+      <span>/ ${pages}</span>${icon(t('game.go'), 'M20 5v10H4m6-6-6 6 6 6', 'type="submit"', 'button')}</div>
+    <div>${link('next', page+1, '›')}${pages > 5 ? link('next5', page+5, '+5') : ''}${link('last', pages, '»')}</div>
+  </form>`;
+}
+
+view.addEventListener('submit', event => {
+  if (!event.target.matches('.pager')) return;
+  event.preventDefault();
+  const page = event.target.elements.page.valueAsNumber;
+  location.hash = href(state.slug, state.lang, { ...state.params, page });
 });
+
+const stageIcons = {
+  open: 'M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M1 21v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2M16 3a4 4 0 0 1 0 8m1 3a6 5 0 0 1 5 5v2',
+  review: 'M8 5H4v17h16V5h-4M8 2h8v5H8zM8 14l3 3 5-6',
+  done: 'M5 10h14v11H5zM8 10V6a4 4 0 0 1 8 0v4M12 14v3',
+};
 
 function renderStageBanner(info, canMod) {
   const cur = info?.status || 'open';
@@ -942,21 +956,23 @@ function renderStageBanner(info, canMod) {
   const rev = `<span class="rev-label" title="${esc(t('rev.help'))}">${t('rev.label', { n: info?.revision ?? 1 })}</span>`;
   const label = `<span class="stage ${cur}" title="${esc(desc)}${when}">${esc(stageInfo(cur)[1])}</span> ${rev}`;
   if (!canMod || snapshot.on) return `<div>${label}</div>`;
-  return `<details class="stage-menu">
-    <summary aria-label="${t('stage.aria')} · ${esc(stageInfo(cur)[1])}">${label}</summary>
+  return `<div class="stage-tools">
     <div role="group" aria-label="${t('stage.aria')}">
-      ${STAGES.map(k => `<button data-act="stage" data-v="${k}" title="${esc(stageInfo(k)[2])}" aria-pressed="${k === cur}">${esc(stageInfo(k)[1])}</button>`).join('')}
-      ${revisionButton(state.slug, state.lang, state.st.approved + state.st.stale, cur)}
+      ${STAGES.map(k => {
+        const [, name, help] = stageInfo(k);
+        return icon(name, stageIcons[k], `type="button" data-act="stage" data-v="${k}" aria-pressed="${k === cur}"`,
+          'button', name + ' · ' + help + (k === cur ? when : ''));
+      }).join('')}
     </div>
-  </details>`;
+    ${rev}${revisionButton(state.slug, state.lang, state.st.approved + state.st.stale, cur)}
+  </div>`;
 }
 
 // ---------- ревизии: «Новая ревизия» снимает все утверждения языка (тексты остаются вариантами) ----------
 
-function revisionButton(slug, lang, count, stage, compact = false) {
+function revisionButton(slug, lang, count, stage) {
   const attrs = `type="button" data-rev-open data-slug="${esc(slug)}" data-lang="${esc(lang)}" data-count="${count}" data-stage="${esc(stage)}"`;
-  return compact ? icon(t('rev.new'), newRevision, attrs, 'button')
-    : `<button class="btn small" ${attrs}>${t('rev.new')}</button>`;
+  return icon(t('rev.new'), newRevision, attrs, 'button', t('rev.new') + ' · ' + t('rev.help'));
 }
 
 document.addEventListener('click', async (e) => {
@@ -1040,6 +1056,7 @@ function renderOriginal(row) {
 }
 
 const hideGlossaryTip = setupTooltips(view, el => {
+  if (el.hasAttribute('data-help')) return esc(el.dataset.help);
   const row = state.data.strings.find(s => s.id == el.closest('[data-string]').dataset.string);
   if (el.hasAttribute('data-string-key')) return row ? `<code>${esc(row.key)}</code><br><small>${esc(row.file)}</small>` : '';
   const target = el.closest('[data-rich-tip]');
@@ -1555,6 +1572,30 @@ async function renderNewGame() {
   });
 }
 
+const settingsIcons = {
+  save: 'M3 3h14l4 4v14H3zM7 3v6h9V3M7 21v-8h10v8',
+  upload: 'M12 16V3m-6 6 6-6 6 6M4 15v6h16v-6',
+  reparse: 'M20 10A8 8 0 0 0 6 6L3 9m0-6v6h6M4 14a8 8 0 0 0 14 4l3-3m0 6v-6h-6',
+  add: 'M4 12h16M12 4v16',
+  files: 'M8 3h8l5 5v10H8zM15 3v6h6M4 7v15h13',
+  folder: 'M2 5h8l2 3h10v12H2zM2 10h20',
+  remove: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+  assign: 'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2a7 5 0 0 1 12-4M18 11v10m-5-5h10',
+};
+
+function helpTip(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const text = esc(template.content.textContent);
+  return `<span class="help-tip" tabindex="0" role="note" aria-label="${text}" data-help="${text}">?</span>`;
+}
+
+function settingsButton(key, action, attrs = '', primary = true) {
+  const name = t(key);
+  const title = action === 'reparse' ? name + ' · ' + t('set.reparseTitle') : name;
+  return icon(name, settingsIcons[action], attrs + (primary ? ' data-primary' : ''), 'button', title);
+}
+
 async function renderSettings(slug, q = new URLSearchParams()) {
   const [data, { bans }, { stats, references = [], formats: extStats }] = await Promise.all([
     api(`/games/${encodeURIComponent(slug)}/manage`),
@@ -1572,17 +1613,16 @@ async function renderSettings(slug, q = new URLSearchParams()) {
 
   view.innerHTML = `
     <div class="page-head"><h1>${esc(game.title)}</h1><a class="btn" href="#/g/${encodeURIComponent(slug)}">${t('set.back')}</a></div>
-    <div class="settings">
+    <div class="settings game-settings">
       <form class="panel form" data-form="settings">
         <h2>${t('set.main')}</h2>
-        <label>${t('new.name')}<input name="title" value="${esc(game.title)}" required maxlength="200"></label>
         <div class="row2">
-          <div class="field"><span class="field-label">${t('new.languages')}</span>${langPicker('languages', game.languages, [game.source_lang, ...references.map((r) => r.lang)])}
-            <small>${t('set.languagesHint')}</small></div>
+          <label>${t('new.name')}<input name="title" value="${esc(game.title)}" required maxlength="200"></label>
           <label>${t('set.repo')}<input name="repo" value="${esc(game.repo || '')}" placeholder="owner/name"></label>
         </div>
+        <div class="field"><span class="field-label"><span>${t('new.languages')} ${helpTip(t('set.languagesHint'))}</span></span>${langPicker('languages', game.languages, [game.source_lang, ...references.map((r) => r.lang)])}</div>
         <p class="muted">${t('set.address', { slug: `<span class="mono">${esc(game.slug)}</span>`, lang: esc(game.source_lang) })}</p>
-        <div class="actions"><button class="btn primary">${t('common.save')}</button></div>
+        <div class="actions">${settingsButton('common.save', 'save')}</div>
         <ul class="issues"></ul>
       </form>
 
@@ -1592,18 +1632,17 @@ async function renderSettings(slug, q = new URLSearchParams()) {
         <div class="row2">
           ${LINK_KINDS.map((k) => `<label>${t('info.' + k)}<input name="link_${k}" type="url" value="${esc((game.links || []).find((l) => l.kind === k)?.url || '')}" placeholder="https://…"></label>`).join('')}
         </div>
-        <label>${t('info.cover')}<input name="cover_url" type="url" value="${esc(game.cover_url || '')}" placeholder="https://…/header.jpg"><small>${t('info.coverHint')}</small></label>
-        <div class="actions"><button class="btn primary">${t('common.save')}</button></div>
+        <label><span>${t('info.cover')} ${helpTip(t('info.coverHint'))}</span><input name="cover_url" type="url" value="${esc(game.cover_url || '')}" placeholder="https://…/header.jpg"></label>
+        <div class="actions">${settingsButton('common.save', 'save')}</div>
         <ul class="issues"></ul>
       </form>
 
       <form class="panel form" data-form="encodings">
-        <h2>${t('enc.title')}</h2>
-        <p class="muted">${t('enc.help')}</p>
+        <h2>${t('enc.title')} ${helpTip(t('enc.help'))}</h2>
         <p>${data.fileEncodings.length ? t('enc.originals', { list: data.fileEncodings.map((x) => `<span class="mono">${esc(x.encoding)}</span> (${x.files})`).join(', ') }) : `<span class="muted">${t('enc.noFiles')}</span>`}</p>
         ${game.languages
           .map((l) => `<div class="enc-row" data-lang="${esc(l)}">
-            <label>${esc(langName(l))} <span class="mono muted">${esc(l)}</span>
+            <label><span>${esc(langName(l))}</span><span class="mono muted">${esc(l)}</span>
               <select name="enc_${esc(l)}">
                 <option value="">${t('enc.asSource', { enc: esc(data.fileEncodings.map((x) => x.encoding).join(', ') || 'utf-8') })}</option>
                 ${data.encodingList.map((e) => `<option value="${e}" ${game.encodings?.[l] === e ? 'selected' : ''}>${e}</option>`).join('')}
@@ -1611,32 +1650,30 @@ async function renderSettings(slug, q = new URLSearchParams()) {
             <small class="enc-warn" role="alert"></small>
           </div>`)
           .join('')}
-        <div class="actions"><button class="btn primary">${t('common.save')}</button></div>
+        <div class="actions">${settingsButton('common.save', 'save')}</div>
         <ul class="issues"></ul>
       </form>
 
       <form class="panel form" data-form="formats">
-        <h2>${t('fmap.title')}</h2>
-        <p class="muted">${t('fmap.help')}</p>
+        <h2>${t('fmap.title')} ${helpTip(t('fmap.help'))}</h2>
         <div data-fmap></div>
         <div class="fmap-add"><label>${t('fmap.addExt')}<input name="newExt" placeholder=".txt" autocomplete="off" spellcheck="false"></label>
-          <button type="button" class="btn small" data-fmap-add>${t('fmap.add')}</button></div>
-        <div class="actions"><button class="btn primary">${t('common.save')}</button><button type="button" class="btn" data-reparse title="${esc(t('set.reparseTitle'))}">${t('set.reparse')}</button><a href="#/formats">${t('fmap.custom')}</a></div>
+          ${settingsButton('fmap.add', 'add', 'type="button" data-fmap-add', false)}</div>
+        <div class="actions">${settingsButton('common.save', 'save')}${settingsButton('set.reparse', 'reparse', 'type="button" data-reparse', false)}<a href="#/formats">${t('fmap.custom')}</a></div>
         <ul class="issues"></ul>
       </form>
 
       <form class="panel form" data-form="source">
-        <h2>${t('set.source')}</h2>
-        <p class="muted">${t('set.sourceNow', { files: `<b data-count="files">${files}</b>`, strings: `<b data-count="strings">${strings}</b>` })} ${t('fmap.uploadHint')}</p>
+        <h2>${t('set.source')} ${helpTip(t('fmap.uploadHint'))}</h2>
+        <p class="muted">${t('set.sourceNow', { files: `<b data-count="files">${files}</b>`, strings: `<b data-count="strings">${strings}</b>` })}</p>
         ${filePicker()}
         <label class="check"><input type="checkbox" name="replace"> ${t('set.replace')}</label>
-        <div class="actions"><button class="btn primary">${t('set.upload')}</button>${files ? `<button type="button" class="btn" data-reparse title="${esc(t('set.reparseTitle'))}">${t('set.reparse')}</button>` : ''}</div>
+        <div class="actions">${settingsButton('set.upload', 'upload')}${files ? settingsButton('set.reparse', 'reparse', 'type="button" data-reparse', false) : ''}</div>
         <ul class="issues"></ul>
       </form>
 
       <form class="panel form" data-form="reference">
-        <h2>${t('ref.title')}</h2>
-        <p class="muted">${t('ref.help', { lang: esc(langName(game.source_lang)) })}</p>
+        <h2>${t('ref.title')} ${helpTip(t('ref.help', { lang: esc(langName(game.source_lang)) }))}</h2>
         <div data-refs></div>
         <label>${t('new.sourceLang')}<input name="lang" placeholder="ru" required></label>
         ${filePicker(textExtensions(game.format_map))}
@@ -1645,8 +1682,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
       </form>
 
       <form class="panel form" data-form="originals">
-        <h2>${t('orig.title')}</h2>
-        <p class="muted">${t('orig.help', { days: 30 })}</p>
+        <h2>${t('orig.title')} ${helpTip(t('orig.help', { days: 30 }))}</h2>
         <div class="orig-tools">
           <input type="search" name="q" placeholder="${esc(t('orig.filter'))}" aria-label="${esc(t('orig.filter'))}" autocomplete="off">
           <div class="side-sort orig-sort"></div>
@@ -1659,8 +1695,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
       </form>
 
       <form class="panel form" data-form="translation">
-        <h2>${t('set.import')}</h2>
-        <p class="muted">${t('set.importHelp')}</p>
+        <h2>${t('set.import')} ${helpTip(t('set.importHelp'))}</h2>
         <label>${t('set.lang')}<select name="lang">${langOptions(false)}</select></label>
         ${filePicker(textExtensions(game.format_map))}
         <label class="check"><input type="checkbox" name="ai"> ${t('str.ai')}</label>
@@ -1670,11 +1705,10 @@ async function renderSettings(slug, q = new URLSearchParams()) {
       </form>
 
       <form class="panel form accent" data-form="publish">
-        <h2>${t('set.publish')}</h2>
+        <h2>${t('set.publish')} ${helpTip(t('set.publishHelp', { repo: game.repo ? esc(game.repo) : t('set.publishRepoFallback') }))}</h2>
         ${publishResult(q.get('pub'))}
-        <p class="muted">${t('set.publishHelp', { repo: game.repo ? esc(game.repo) : t('set.publishRepoFallback') })}</p>
         <fieldset class="pub-langs">
-          <legend>${t('pub.langs')}</legend>
+          <legend><span>${t('pub.langs')} ${helpTip(t('pub.others'))}</span></legend>
           ${game.languages
             .map((l) => {
               const st = stats.find((x) => x.lang === l) || { approved: 0, total: 0 };
@@ -1683,10 +1717,8 @@ async function renderSettings(slug, q = new URLSearchParams()) {
               return `<label class="check"><input type="checkbox" name="langs" value="${esc(l)}" ${on ? 'checked' : ''}> <b>${esc(langName(l))}</b> <span class="mono muted">${esc(l)}</span> <span class="muted">${t('pub.langApproved', { a: st.approved, t: st.total })}</span></label>`;
             })
             .join('')}
-          <small class="muted">${t('pub.others')}</small>
         </fieldset>
-        <label>${t('set.version')}<input name="version" placeholder="${esc(t('set.versionPh'))}" pattern="[0-9A-Za-z][0-9A-Za-z._\\-]{0,39}">
-          <small>${t('set.versionHint')}</small></label>
+        <label><span>${t('set.version')} ${helpTip(t('set.versionHint'))}</span><input name="version" placeholder="${esc(t('set.versionPh'))}" pattern="[0-9A-Za-z][0-9A-Za-z._\\-]{0,39}"></label>
         <div class="actions"><button class="btn primary" ${game.repo ? '' : 'disabled'}>${t('set.publishBtn')}</button>${game.repo ? `<a href="https://github.com/${esc(game.repo)}" target="_blank" rel="noopener">${t('set.openRepo')}</a>` : `<span class="muted">${t('set.repoFirst')}</span>`}</div>
         <ul class="issues"></ul>
       </form>
@@ -1701,16 +1733,15 @@ async function renderSettings(slug, q = new URLSearchParams()) {
           )
           .join('')}</ul>
         <div class="row2">
-          <label>${t('set.login')}<input name="login" placeholder="nickname" required><small>${t('set.loginHint')}</small></label>
+          <label><span>${t('set.login')} ${helpTip(t('set.loginHint'))}</span><input name="login" placeholder="nickname" required></label>
           <label>${t('set.rights')}<select name="lang">${langOptions(true)}</select></label>
         </div>
-        <div class="actions"><button class="btn primary">${t('set.assign')}</button></div>
+        <div class="actions">${settingsButton('set.assign', 'assign')}</div>
         <ul class="issues"></ul>
       </form>
 
       <form class="panel form" data-form="bans">
-        <h2>${t('bans.title')}</h2>
-        <p class="muted">${t('bans.help')}</p>
+        <h2>${t('bans.title')} ${helpTip(t('bans.help'))}</h2>
         ${bans.length ? `<ul class="mods">${bans
           .map(
             (b) => `<li><span><b>${esc(b.login)}</b>
@@ -1731,10 +1762,9 @@ async function renderSettings(slug, q = new URLSearchParams()) {
       </form>
 
       <form class="panel form" data-form="rules">
-        <h2>${t('set.rules')}</h2>
-        <p class="muted">${t('set.rulesHelp')}</p>
+        <h2>${t('set.rules')} ${helpTip(t('set.rulesHelp'))}</h2>
         <textarea name="rules" class="mono" rows="8" spellcheck="false">${esc(JSON.stringify(game.rules && Object.keys(game.rules).length ? game.rules : { [game.languages[0]]: [{ pattern: '\\s-\\s', message: 'Между словами нужно длинное тире —', level: 'warn' }] }, null, 2))}</textarea>
-        <div class="actions"><button class="btn primary">${t('set.rulesSave')}</button></div>
+        <div class="actions">${settingsButton('set.rulesSave', 'save')}</div>
         <ul class="issues"></ul>
       </form>
 
@@ -1749,6 +1779,13 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     </div>`;
 
   const forms = Object.fromEntries([...view.querySelectorAll('form[data-form]')].map((f) => [f.dataset.form, f]));
+  forms.settings.querySelector('[data-lp-add]').outerHTML = settingsButton('lp.add', 'add', 'type="button" data-lp-add', false);
+  for (const tip of view.querySelectorAll('label [data-help]')) {
+    tip.onclick = event => event.preventDefault();
+  }
+  for (const btn of view.querySelectorAll('[data-pick]')) {
+    btn.onclick = () => btn.form.elements[btn.dataset.pick].click();
+  }
   const report = (form, items) => (form.querySelector('.issues').innerHTML = items.map(([lvl, msg]) => `<li class="${lvl}">${esc(msg)}</li>`).join(''));
   const busy = (form, on) => form.querySelectorAll('button').forEach((b) => (b.disabled = on));
   const onSubmit = (name, fn) =>
@@ -2101,7 +2138,7 @@ async function renderSettings(slug, q = new URLSearchParams()) {
     lpRender(picker);
     refForm.querySelector('[data-refs]').innerHTML = references.map((r) =>
       `<div class="actions"><b>${esc(langName(r.lang))}</b> ${r.count} / ${strings}
-        <button type="button" class="link" data-remove-ref="${esc(r.lang)}">${t('orig.delete')}</button></div>`).join('');
+        ${settingsButton('orig.delete', 'remove', `type="button" data-remove-ref="${esc(r.lang)}"`, false)}</div>`).join('');
   };
   showRefs();
   let pending = null;
@@ -2226,14 +2263,12 @@ const textExtensions = (map) => Object.entries(map || {}).filter(([k, v]) => k !
 function filePicker(accept = []) {
   return `
     <div class="picker">
-      <label class="btn small">${t('pick.files')}<input type="file" name="files" multiple ${accept.length ? `accept="${esc(accept.join(','))}"` : ''} hidden></label>
-      <label class="btn small">${t('pick.folder')}<input type="file" name="folder" webkitdirectory hidden></label>
+      ${settingsButton('pick.files', 'files', 'type="button" data-pick="files"', false)}<input type="file" name="files" multiple ${accept.length ? `accept="${esc(accept.join(','))}"` : ''} hidden>
+      ${settingsButton('pick.folder', 'folder', 'type="button" data-pick="folder"', false)}<input type="file" name="folder" webkitdirectory hidden>
       <span class="muted picked">${t('pick.none')}</span>
     </div>
-    <label>${t('enc.pick')}<select name="encoding"><option value="">${t('enc.auto')}</option>${ENCODINGS.map((e) => `<option value="${e}">${e}</option>`).join('')}</select>
-      <small>${t('enc.pickHint')}</small></label>
-    <label>${t('pick.prefix')}<input name="prefix" placeholder="${esc(t('pick.prefixPh'))}">
-      <small>${t('pick.prefixHint')}</small></label>`;
+    <label><span>${t('enc.pick')} ${helpTip(t('enc.pickHint'))}</span><select name="encoding"><option value="">${t('enc.auto')}</option>${ENCODINGS.map((e) => `<option value="${e}">${e}</option>`).join('')}</select></label>
+    <label><span>${t('pick.prefix')} ${helpTip(t('pick.prefixHint'))}</span><input name="prefix" placeholder="${esc(t('pick.prefixPh'))}"></label>`;
 }
 
 // Подпись «выбрано N файлов» у пикера
@@ -2783,7 +2818,7 @@ async function renderOverview(slug) {
         <span class="ov-actions">
           ${gh ? icon(t('ov.downloadTitle', { lang: langName(l) }), releaseTag, `href="${esc(gh)}/releases?q=${encodeURIComponent(l + '-')}&expanded=true" target="_blank" rel="noopener"`) : ''}
           ${canManage && game.repo ? icon(t('pub.publishLangTitle', { lang: langName(l) }), publish, `href="#/g/${encodeURIComponent(slug)}/settings?publish=${encodeURIComponent(l)}"`) : ''}
-          ${moderates?.[l] && !snapshot.on ? revisionButton(slug, l, st.approved + (st.stale ?? 0), status?.[l]?.status || 'open', true) : ''}
+          ${moderates?.[l] && !snapshot.on ? revisionButton(slug, l, st.approved + (st.stale ?? 0), status?.[l]?.status || 'open') : ''}
           ${canManage ? icon(t('ov.hideLanguage', { lang: langName(l) }), hideLanguage, `type="button" data-ov-remove="${esc(l)}"`, 'button') : ''}
         </span>
         <div class="ov-confirm" hidden></div>
