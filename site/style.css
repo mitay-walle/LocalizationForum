@@ -606,7 +606,19 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .draft-bar [role=group], .text-mode [role=group] { display: inline-flex; flex-wrap: wrap; background: transparent; }
 .text-mode [role=group] button { background: transparent; padding: 5px 8px; color: var(--muted); border: none; cursor: pointer; font-size: .85rem; }
 .str .ai { background: var(--field); color: var(--muted); }
-.str :is(.text-mode,.draft-bar) button[aria-pressed=true] { color: var(--muted); box-shadow: inset 0 -2px var(--accent); }
+:root:not([data-contrast]) .str {
+  --secondary: color-mix(in srgb, var(--muted) 78%, var(--panel));
+  --indicator: color-mix(in srgb, var(--accent) 62%, var(--panel));
+}
+.str :is(.vmeta,.meta,.ai,.source-lang,.context,.unapprove),
+.str :is(.text-mode,.draft-bar,.propose-row,.vactions) button:not(:hover,:focus-visible) {
+  color: var(--secondary, var(--muted));
+}
+.str :is(.draft-toggle,.vote.mine,[data-act=approve],[data-act=propose]):not(:hover,:focus-visible) {
+  color: var(--indicator, var(--accent));
+}
+.str .vote:enabled:is(:hover,:focus-visible) { color: var(--ink); }
+.str :is(.text-mode,.draft-bar) button[aria-pressed=true] { box-shadow: inset 0 -2px var(--indicator, var(--accent)); }
 .str :is(.text-mode,.draft-bar,.propose-row) button:is(:hover,:focus-visible) { color: var(--accent); background: var(--accent-soft); }
 .propose-row .tool-icon { background: transparent; }
 .propose-row [data-act=propose] { color: var(--accent); }
