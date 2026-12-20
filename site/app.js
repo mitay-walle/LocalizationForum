@@ -440,6 +440,14 @@ const book = 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15';
 const sliders = 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z';
 
 // Translation workspace
+// Verified GitHub logins for the Ludeon/RimWorld-ru WIP imports.
+const rimworldPRAuthors = new Map([
+  ['LF-PR #1369', 'Elevator89'],
+  ['LF-PR #1732', 'Skiller87'],
+  ['LF-PR #1748', 'Elevator89'],
+  ['LF-PR #1751', 'Elevator89'],
+]);
+
 const FILTERS = ['all', 'untranslated', 'voting', 'approved', 'stale'];
 
 let state = null; // { slug, lang, game, data, params }
@@ -1241,7 +1249,16 @@ function renderString(s) {
     state.canManage && me && author && author !== me.login
       ? ` · <a class="link" href="#/g/${encodeURIComponent(state.slug)}/settings?ban=${encodeURIComponent(author)}" title="${esc(t('str.banTitle', { name: author }))}">${t('str.ban')}</a>`
       : '';
-  // Keep approved variants out of the list below the approval.
+  // External attribution is display-only. Forum permissions still use v.author.
+  const authorLabel = (v) => {
+    if (v.author) return esc(v.author);
+    if (state.slug === 'rimworld' && state.lang === 'ru' && !v.ai && s.context) {
+      const refs = s.context.split('\n').filter(line => line.startsWith('LF-PR #'));
+      const name = refs.length === 1 && rimworldPRAuthors.get(refs[0]);
+      if (name && s.variants.filter(other => !other.author && !other.ai).length === 1) return esc(name);
+    }
+    return esc(t('str.anon'));
+  };
   const share = variant => {
     const url = new URL(href(state.slug, state.lang, { line: String(s.id), variant: variant ? String(variant) : null }), location.href);
     return icon(t(variant ? 'str.linkVariant' : 'str.linkLine'), 'M10 14l4-4M7 11l-2 2a4 4 0 0 0 6 6l2-2M11 7l2-2a4 4 0 0 1 6 6l-2 2',
@@ -1252,7 +1269,7 @@ function renderString(s) {
   const approved = s.approved_text != null
     ? `<div data-share-variant="${chosenVariant?.id || ''}" class="approved ${s.stale ? 'stale' : ''}">
         <div>
-          ${chosenVariant ? `<header class="vmeta">${share(chosenVariant.id)}${esc(chosenVariant.author || t('str.anon'))}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}</header>` : ''}
+          ${chosenVariant ? `<header class="vmeta">${share(chosenVariant.id)}${authorLabel(chosenVariant)}${chosenVariant.ai ? aiBadge() : ''}${chosenVariant.votes ? ` · ▲ ${chosenVariant.votes}` : ''}</header>` : ''}
           <div class="atext" tabindex="0">${format(s.approved_text)}</div>
         </div>
         <div class="vactions">
@@ -1266,7 +1283,7 @@ function renderString(s) {
     .map((v) => {
       const canDelete = me && state.stage !== 'done' && ((v.author === me.login && canPropose) || mod);
       return `<li class="variant" data-share-variant="${v.id}">
-        <div><header class="vmeta">${share(v.id)}${esc(v.author || t('str.anon'))}${v.ai ? aiBadge() : ''}${banLink(v.author)}</header>
+        <div><header class="vmeta">${share(v.id)}${authorLabel(v)}${v.ai ? aiBadge() : ''}${banLink(v.author)}</header>
           <div class="vtext" tabindex="0">${format(v.text)}</div></div>
         <div class="vactions">
           <button class="vote ${v.mine ? 'mine' : ''}" data-act="vote" data-id="${v.id}" data-mine="${v.mine ? 1 : 0}" title="${esc(voteTitle(v))}" ${canVote ? '' : 'disabled'}><span>${v.votes}</span></button>
