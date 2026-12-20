@@ -1,4 +1,4 @@
-import { validateVariant, type Rule, type SpriteRule } from './validate.js';
+import { validateVariant, type Rule, type MarkupRule } from './validate.js';
 import { createHash } from 'node:crypto';
 import { db } from './db.js';
 import { PASSTHROUGH, extOf, fileFormat, formatsForExtension, mappedFormat, resolveFormat, suggestFormat, type Format, type OutString } from './formats/index.js';
@@ -33,7 +33,7 @@ export interface Game {
   source_lang: string;
   languages: string[];
   rules: Record<string, unknown>;
-  rich_text?: { rules?: SpriteRule[] } | null;
+  rich_text?: { rules?: MarkupRule[] } | null;
   /** {".xml": "rimworld", ".png": "-"} — формат по расширению; "-" — копировать как есть */
   format_map?: Record<string, string>;
   description?: string | null;

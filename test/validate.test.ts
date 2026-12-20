@@ -43,20 +43,25 @@ describe('ZanZarah', () => {
     expect(errors('<free>', '<свободно>').length).toBeGreaterThan(0);
     expect(errors('20', '30')).toEqual([]);
   });
-  it('warns only for extra sprites defined for this key and still requires original tokens', () => {
-    const rules = [{ prefix: 'strings.', token: '{200}', sprite: 'orb.png' }];
+  it('warns for configured icons, styles and line breaks but rejects unknown tokens', () => {
+    const rules = [{ prefix: 'strings.', token: '{200}', sprite: 'orb.png' }, {open:'{0*',close:'}'}];
     const validate = (src: string, dst: string, key = 'strings.1') =>
       validateVariant(src, dst, [], 'zanzarah', rules, key).map(i => i.level);
     expect(validate('Hi', '{200}Hello')).toEqual(['warn']);
     expect(validate('{200}', '{200}{200}')).toEqual(['warn']);
-    expect(validate('{200}', 'Hi')).toEqual(['error']);
+    expect(validate('{200}', 'Hi')).toEqual(['warn']);
+    expect(validate('Hi', '{0*Hi}')).toEqual(['warn']);
+    expect(validate('{0*Hi}', 'Hi')).toEqual(['warn']);
+    expect(validate('Hi', '{0*Hi')).toContain('error');
+    expect(validate('Hi', 'Hi~~')).toEqual(['warn']);
+    expect(validate('~~', '~')).toEqual(['warn', 'warn']);
     expect(validate('Hi', '{200}', 'dialogue.1')).toEqual(['error']);
     expect(validate('Hi', '{999}')).toEqual(['error']);
     expect(validate('Hi', '{200} 20')).toEqual(['warn', 'error']);
   });
   it('rejects damaged syntax, extra markers and changed amounts', () => {
     for (const [a, b] of [['{4*Name}', '{4}'], ['{4*Name}', '{4*}'], ['{5*}', ''], ['{*}', '{*}{*}'],
-      ['{6001}', '{6002}'], ['~~', '~'], ['80%', '80'], ['09', '9'], ['20', '30']])
+      ['{6001}', '{6002}'], ['80%', '80'], ['09', '9'], ['20', '30']])
       expect(check(a, b || 'текст').length).toBeGreaterThan(0);
   });
 });

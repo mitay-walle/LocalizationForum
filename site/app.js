@@ -1199,12 +1199,12 @@ function renderString(s) {
     <button class="draft-toggle" type="button" aria-expanded="false" aria-controls="draft-${s.id}"
       title="${esc(t('str.placeholder'))}" aria-label="${esc(t('str.placeholder'))}">${addIcon}</button>
     <div class="propose" id="draft-${s.id}" hidden>
-      <div class="draft-tools">${tags.length && me ? draftTools() : ''}</div>
+      <div class="draft-tools">${tags.length && me ? draftTools(tags) : ''}</div>
       <textarea rows="2" placeholder="${esc(me ? t('str.placeholder') : t('str.loginToPropose'))}" data-act="draft" data-id="${s.id}" ${me ? (tags.length ? 'hidden' : '') : 'disabled'}></textarea>
       <div class="propose-row" hidden>
-        ${canPropose ? `<button class="btn primary small" data-act="propose" data-id="${s.id}">${t('str.propose')}</button>` : ''}
-        ${mod ? `<button class="btn small" data-act="approve-text" data-id="${s.id}">${t('str.approveText')}</button>` : ''}
-        <button class="link" data-act="copy-source" data-id="${s.id}">${t('str.copySource')}</button>
+        ${icon(t('str.copySource'), 'M9 9h12v12H9zM15 6V3H3v12h3', `type="button" data-act="copy-source" data-id="${s.id}"`, 'button')}
+        ${mod ? icon(t('str.approveText'), 'M4 12l5 5L20 6', `type="button" data-act="approve-text" data-id="${s.id}"`, 'button') : ''}
+        ${canPropose ? icon(t('str.propose'), 'M3 3l18 9-18 9 3-9zM6 12h15', `type="button" data-act="propose" data-id="${s.id}"`, 'button') : ''}
       </div>
       <ul class="issues"></ul>
     </div>` : ''}
@@ -1388,8 +1388,10 @@ document.addEventListener('input', (e) => {
         span.textContent = '\u200b';
       }
       // Leave a line end for the caret after a final sprite or game line break.
-      if (draft.lastChild?.nodeName === 'BR' || draft.lastChild?.nodeName === 'IMG') {
-        draft.append(document.createElement('br'));
+      let tail = draft;
+      while (tail.lastChild?.nodeName === 'SPAN') tail = tail.lastChild;
+      if (tail.lastChild?.nodeName === 'BR' || tail.lastChild?.nodeName === 'IMG') {
+        tail.append(document.createElement('br'));
       }
       for (const sprite of draft.querySelectorAll('img.rich-icon')) sprite.draggable = false;
     }

@@ -1,19 +1,21 @@
 import { t } from './i18n.js';
 import { lineMarker, richParts } from './rich.js';
 
-export function draftTools() {
+export function draftTools(tags) {
+  const tool = (label, attrs, path) => `<button type="button" class="tool-icon" ${attrs} title="${t(label)}" aria-label="${t(label)}">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg></button>`;
   return `<div class="draft-bar">
     <div role="group" aria-label="${t('str.mode')}">
       <button type="button" data-edit="markup" aria-pressed="false">${t('str.markup')}</button>
       <button type="button" data-edit="preview" aria-pressed="true">${t('gl.sample')}</button>
       <button type="button" data-edit="breaks" aria-pressed="false">${t('gl.onlyBreaks')}</button>
     </div>
-    <button type="button" data-clear-style title="${t('str.clearStyle')}" aria-label="${t('str.clearStyle')}">
-      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 5V3h16v2M12 3 8 19M5 19h6M15 14l6 6m0-6-6 6"/>
-      </svg>
-    </button>
-    <button type="button" data-tags aria-expanded="false">${t('gl.insert')} ▾</button>
+    <div class="draft-actions">
+      ${tags.some(r => r.open) ? tool('str.clearStyle', 'data-clear-style', 'M4 5V3h16v2M12 3 8 19M5 19h6M15 14l6 6m0-6-6 6') +
+        tool('gl.fonts', 'data-tags="font" aria-expanded="false"', 'M3 20 11 4h2l8 16M6 14h12') : ''}
+      ${tags.some(r => r.sprite) ? tool('gl.sprites', 'data-tags="sprite" aria-expanded="false"', 'M3 3h18v18H3zM3 17l5-5 4 4 4-6 5 7M10 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0') : ''}
+      ${tool('gl.newline', 'data-line', 'M20 5v10H4m6-6-6 6 6 6')}
+    </div>
   </div>
   <div class="tag-list" hidden></div>
   <div class="rich-draft" contenteditable="true" role="textbox" aria-multiline="true"
@@ -195,7 +197,7 @@ export function setupDrafts(view, context) {
     if (!list || list.hidden) return;
     list.hidden = true;
     list.replaceChildren();
-    box.querySelector('[data-tags]').setAttribute('aria-expanded', 'false');
+    box.querySelector('[data-tags][aria-expanded=true]')?.setAttribute('aria-expanded', 'false');
   }
   function select(root, start, end) {
     const map = draftMap(root, context(root).rules);
@@ -323,7 +325,7 @@ export function setupDrafts(view, context) {
     if (e.target.closest('[data-clear-style]')) e.preventDefault();
   });
   view.addEventListener('click', e => {
-    const button = e.target.closest('[data-edit],[data-tags],[data-insert],[data-clear-style]');
+    const button = e.target.closest('[data-edit],[data-tags],[data-insert],[data-clear-style],[data-line]');
     if (!button) return;
     const box = button.closest('.propose');
     const root = box.querySelector('.rich-draft'), ta = box.querySelector('textarea');
@@ -356,10 +358,14 @@ export function setupDrafts(view, context) {
       }
       return;
     }
+    if (button.hasAttribute('data-line')) return insert(box, { token: lineMarker(rules, key) });
     if (button.hasAttribute('data-tags')) {
       const list = box.querySelector('.tag-list');
-      if (!list.hidden) return close(box);
-      list.innerHTML = rules.map((r,i) => key.startsWith(r.prefix || '') ?
+      const expanded = button.getAttribute('aria-expanded') === 'true';
+      close(box);
+      if (expanded) return;
+      const font = button.dataset.tags === 'font';
+      list.innerHTML = rules.map((r,i) => key.startsWith(r.prefix || '') && (font ? r.open : r.sprite) ?
         `<button type="button" data-insert="${i}">${option(r)}</button>` : '').join('');
       list.hidden = false;
       button.setAttribute('aria-expanded', 'true');
@@ -390,8 +396,9 @@ export function setupDrafts(view, context) {
     const list = button.parentElement;
     if (e.key === 'Escape') {
       const box = list.closest('.propose');
+      const trigger = box.querySelector('[data-tags][aria-expanded=true]');
       close(box);
-      box.querySelector('[data-tags]').focus();
+      trigger?.focus();
       return;
     }
     const next = { ArrowDown: button.nextElementSibling, ArrowUp: button.previousElementSibling,
