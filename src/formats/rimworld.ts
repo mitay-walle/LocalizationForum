@@ -31,7 +31,22 @@ const encode = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 // Комментарий | открывающий тег | закрывающий тег | самозакрывающийся тег | текст
 const TOKEN = /<!--([\s\S]*?)-->|<([A-Za-z_][\w.\-\[\]]*)\s*>|<\/([A-Za-z_][\w.\-\[\]]*)\s*>|<([A-Za-z_][\w.\-\[\]]*)\s*\/>|<\?[\s\S]*?\?>|([^<]+)/g;
 
-function parseLanguageData(content: string): ParsedString[] {
+// Explicit opt-in for translated upstream templates. Plain XML still parses as supplied.
+export const templateMarker = '<!--LF-RimWorld:ru-->';
+export const cleanTemplate = (s: string) => s.replace(/<!--LF-(?:RimWorld:ru|PR #[0-9]+)-->/g, '');
+
+function parseLanguageData(content: string, replacements?: Map<string, string>, patches?: [number, number, string][]): ParsedString[] {
+  const template = content.endsWith(templateMarker);
+  let start = 0;
+  const patch = (id: string, end: number) => {
+    const value = replacements?.get(id);
+    if (value === undefined || !patches) return;
+    const raw = xml.slice(start, end);
+    if (decode(raw).trim() === value.trim()) return;
+    const lead = raw.match(/^\s*/)?.[0] ?? '';
+    const tail = raw.trim() ? raw.match(/\s*$/)?.[0] ?? '' : '';
+    patches.push([start, end, lead + encode(value).replace(/&gt;/g, '>').replace(/]]>/g, ']]&gt;') + tail]);
+  };
   const out: ParsedString[] = [];
   const xml = content.replace(/^﻿/, '');
   let depth = 0; // 0 — вне LanguageData, 1 — внутри, 2 — внутри строки, 3 — внутри <li>
@@ -55,30 +70,44 @@ function parseLanguageData(content: string): ParsedString[] {
       else if (depth === 1) {
         depth = 2;
         key = open;
+        start = m.index + m[0].length;
         text = '';
         li = [];
         hasLi = false;
       } else if (depth === 2 && open === 'li') {
         depth = 3;
         hasLi = true;
+        start = m.index + m[0].length;
         liText = '';
       }
     } else if (close !== undefined) {
       if (depth === 3 && close === 'li') {
+        patch(`${key}[${li.length}]`, m.index);
         li.push(decode(liText));
         depth = 2;
       } else if (depth === 2 && close === key) {
         const context = pendingCtx.length ? pendingCtx.join('\n') : undefined;
         if (hasLi) {
           const en = pendingEn ? [...pendingEn.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((x) => decode(x[1])) : [];
+          const groups = new Map<string, string[]>();
+          const rule = (v: string) => v.includes('->') ? v.split('->')[0].trim() : '';
+          for (const item of en) {
+            const id = rule(item);
+            if (!groups.has(id)) groups.set(id, []);
+            groups.get(id)!.push(item);
+          }
           li.forEach((v, i) => {
-            const source = v === 'TODO' && en[i] !== undefined ? en[i] : v;
-            out.push({ key: `${key}[${i}]`, source, context });
+            const id = `${key}[${i}]`;
+            const match = template ? groups.get(rule(v))?.shift() : en[i];
+            const source = template ? match || id : v === 'TODO' && match !== undefined ? match : v;
+            out.push({ key: id, source, context: template && !match ? [context, 'EN unavailable'].filter(Boolean).join('\n') : context });
           });
         } else {
           const v = decode(text.trim());
-          const source = v === 'TODO' && pendingEn !== undefined ? decode(pendingEn) : v;
-          out.push({ key, source, context });
+          patch(key, m.index);
+          const source = template ? (pendingEn ? decode(pendingEn) : key) :
+            v === 'TODO' && pendingEn !== undefined ? decode(pendingEn) : v;
+          out.push({ key, source, context: template && !pendingEn ? [context, 'EN unavailable'].filter(Boolean).join('\n') : context });
         }
         pendingEn = undefined;
         pendingCtx = [];
@@ -99,9 +128,22 @@ function parseLanguageData(content: string): ParsedString[] {
 
 export const rimworld: Format = {
   id: 'rimworld',
+  skeleton: true,
   matches: (p) => /(^|\/)(Keyed|DefInjected)\/.+\.xml$/i.test(p),
   parse: (_path, content) => parseLanguageData(content),
-  serialize(_path, strings: OutString[]) {
+  serialize(_path, strings: OutString[], original?: string) {
+    if (original?.endsWith(templateMarker)) {
+      const patches: [number, number, string][] = [];
+      parseLanguageData(original, new Map(strings.map(s => [s.key, s.text])), patches);
+      let offset = 0;
+      const xml = original.replace(/^\uFEFF/, '');
+      const parts = [original.startsWith('\uFEFF') ? '\uFEFF' : ''];
+      for (const [start, end, value] of patches) {
+        parts.push(xml.slice(offset, start), value);
+        offset = end;
+      }
+      return cleanTemplate(parts.join('') + xml.slice(offset));
+    }
     const lines = ['<?xml version="1.0" encoding="utf-8"?>', '<LanguageData>', ''];
     // Собираем списки обратно: Key[0], Key[1] → <Key><li>…</li></Key>
     const lists = new Map<string, OutString[]>();

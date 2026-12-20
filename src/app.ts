@@ -412,7 +412,7 @@ app.get('/games/:slug/strings', async (c) => {
 app.get('/games/:slug/export', async (c) => {
   const g = await gameBySlug(c.req.param('slug'));
   const lang = checkLang(g, c.req.query('lang'));
-  const ex = await exportLanguage(g, lang);
+  const ex = await exportLanguage(g, lang, c.req.query('file'));
   // ?binary=1 — готовые байты файлов (base64) в нужной кодировке, с BOM: для zip и выгрузки в репо игры
   if (c.req.query('binary') === '1')
     return c.json({ ...ex, format: g.format, format_map: g.format_map, lang, files: ex.files.map((f) => ({ path: f.path, encoding: f.encoding, data: Buffer.from(outBytes(f, encodeText)).toString('base64') })) });
@@ -1277,7 +1277,7 @@ app.get('/games/:slug/export/raw', async (c) => {
   const game = await gameBySlug(c.req.param('slug'));
   const lang = checkLang(game, c.req.query('lang'));
   const path = fileParam(c);
-  const ex = await exportLanguage(game, lang);
+  const ex = await exportLanguage(game, lang, path);
   const file = ex.files.find((f) => f.path === path);
   if (!file) return fail(404, 'Файл не найден');
   return attachment(path, outBytes(file, encodeText));
@@ -1371,10 +1371,15 @@ app.post('/games/:slug/translation', async (c) => {
   const rejected: { file: string; key: string; issues: string[] }[] = [];
   const sources = await db()<(SourceInfo & { path: string })[]>`select path, encoding, format from source_files where game_id = ${game.id}`;
   const byPath = new Map(sources.map((f) => [f.path, f]));
+  const warnings: typeof rejected = [];
   const ok: typeof rows = [];
   for (const r of rows) {
     const issues = (await checkText({ ...game, key: r.key, source: r.source, file: r.file }, lang, r.text, byPath.get(r.file))).filter((i) => i.level === 'error');
-    if (issues.length) rejected.push({ file: r.file, key: r.key, issues: issues.map((i) => i.message) });
+    if (community && byPath.get(r.file)?.format === 'rimworld' && r.text.length <= 10000) {
+      // Upstream grammar rules and lookup expressions can differ from English.
+      if (issues.length) warnings.push({ file: r.file, key: r.key, issues: issues.map(i => i.message) });
+      ok.push(r);
+    } else if (issues.length) rejected.push({ file: r.file, key: r.key, issues: issues.map((i) => i.message) });
     else ok.push(r);
   }
   const exempt = await isModerator(user, game.id, lang);
@@ -1407,7 +1412,7 @@ app.post('/games/:slug/translation', async (c) => {
     }
     return { proposed, duplicates: list.length - proposed, limited };
   });
-  return c.json({ ...res, rejected: rejected.length, rejectedSample: rejected.slice(0, 20), unknown, unchanged, errors });
+  return c.json({ ...res, ...(warnings.length ? { warnings: warnings.length, warningSample: warnings.slice(0, 5) } : {}), rejected: rejected.length, rejectedSample: rejected.slice(0, 20), unknown, unchanged, errors });
 });
 
 /** Назначить или снять модератора. lang = '*' — все языки (может управлять игрой). */

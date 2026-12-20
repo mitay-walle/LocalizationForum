@@ -16,6 +16,17 @@ describe('rimworld', () => {
     expect(f.matches('Core/Strings/Names/Animal_Male.txt')).toBe(false);
   });
 
+  it('preserves upstream formatting and reads English only in marked templates', () => {
+    const raw = '﻿<LanguageData>\r\n<!-- EN: Word --><A>Слово</A><!-- EN: <li>a->Test</li> --><B><li>a->Тест</li></B></LanguageData>';
+    const marked = raw + '<!--LF-RimWorld:ru-->';
+    const rows = f.parse('x', marked);
+    expect(rows.map(r => r.source)).toEqual(['Word', 'a->Test']);
+    const ru = f.parse('x', raw).map(r => ({ ...r, text: r.source }));
+    expect(f.serialize('x', ru, marked)).toBe(raw);
+    ru[1].text = 'a->A&B';
+    expect(f.serialize('x', ru, marked)).toBe(raw.replace('Тест', 'A&amp;B'));
+  });
+
   it('parses Keyed with entities and escapes', () => {
     const s = f.parse('Core/Keyed/Alerts.xml', fx('rimworld/Core/Keyed/Alerts.xml'));
     expect(s.map((x) => x.key)).toEqual(['BreakRiskMinor', 'BreakRiskMinorDesc', 'Starving', 'LostWeapon']);

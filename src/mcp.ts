@@ -429,10 +429,10 @@ function buildServer(call: Call, login: string, base: string) {
   tool(
     'download_approved_file',
     'Скачать файл перевода',
-    'Файл текущей ревизии в кодировке игры, неутверждённые строки остаются оригинальными. Скачайте download_url до смены ревизии или склейте base64 всех частей до декодирования, передавая next_offset в offset до null. Счётчики относятся ко всей игре.',
+    'Файл текущей ревизии в кодировке игры, неутверждённые строки остаются оригинальными. Скачайте download_url до смены ревизии или склейте base64 всех частей до декодирования, передавая next_offset в offset до null. Счётчики относятся к файлу.',
     { game: z.string(), lang: z.string(), path: z.string(), offset: z.number().int().nonnegative().default(0) },
     async ({ game, lang, path, offset }) => {
-      const ex = await guard('GET', `${g(game)}/export?binary=1&lang=${encodeURIComponent(lang)}`);
+      const ex = await guard('GET', `${g(game)}/export?binary=1&lang=${encodeURIComponent(lang)}&file=${encodeURIComponent(path)}`);
       const file = ex.files.find((f: { path: string }) => f.path === path);
       if (!file || offset > file.data.length) throw new Error('Файл не найден или неверное смещение');
       const base64 = file.data.slice(offset, offset + 16000);

@@ -49,7 +49,7 @@ export const xmlEncodingName = (enc: string) => (enc.startsWith('utf-8') ? 'utf-
 
 /** Привести encoding="…" в XML-декларации (если она есть) к целевой кодировке. */
 export function fixXmlDeclaration(content: string, enc: string): string {
-  return content.replace(/^(﻿?<\?xml\b[^?]*?\bencoding\s*=\s*)(["'])[^"']*\2/, (_m, head, q) => `${head}${q}${xmlEncodingName(enc)}${q}`);
+  return content.replace(/^(﻿?<\?xml\b[^?]*?\bencoding\s*=\s*)(["'])([^"']*)\2/, (m, head, q, old) => old.toLowerCase() === xmlEncodingName(enc) ? m : `${head}${q}${xmlEncodingName(enc)}${q}`);
 }
 
 /**
