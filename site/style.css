@@ -552,6 +552,7 @@ input:focus, select:focus, textarea:focus { background: var(--panel); box-shadow
 .sprite-grid .rich-example:is(:hover,[aria-pressed=true]) { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .sprite-grid .rich-example[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
 .font-group { cursor: default; }
+.font-group img.game-sample { display: block; object-position: left center; }
 .font-group button { border: 0; background: transparent; cursor: pointer; color: inherit; padding: 4px; font-size: .83rem; overflow-wrap: anywhere; }
 .font-group > div { min-width: 0; overflow-wrap: anywhere; }
 .font-group > div button { display: block; width: 100%; text-align: left; color: var(--muted); }
